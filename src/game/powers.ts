@@ -43,6 +43,8 @@ export interface ActionEffect {
   prestige?: number;
   /** Remplace le gain d'éclats de base de l'échange. */
   exchangeEclats?: number;
+  /** La carte engagée prend le symbole du lieu choisi (protection de base 2). */
+  matchSymbol?: boolean;
 }
 
 type EffectBody = Omit<ActionEffect, 'source' | 'name'>;
@@ -53,6 +55,8 @@ interface ActionPowerDef {
   effect: (ctx: ActorCtx, tpl: SeasonCardTemplate, lieu?: LieuId) => EffectBody;
 }
 
+const sym = (b: { templateId: string }) => getSeasonCard(b.templateId).symbol;
+const countCity = (ctx: ActorCtx, symbol: LieuId) => ctx.city.filter((b) => sym(b) === symbol).length;
 const engagedThisSeason = (ctx: ActorCtx) => ctx.lieux.some((l) => l.reinforcements.some((r) => r.ownerId === ctx.playerId));
 
 /** Pouvoirs déclenchés par une action, indexés par identifiant de personnage. */
@@ -106,6 +110,73 @@ const CHARACTER_ACTION_POWERS: Record<string, ActionPowerDef> = {
     eligible: (c) => c.turn === 1,
     effect: () => ({ protection: 1, eclats: 1, summary: '+1 protection et +1 éclat' }),
   },
+  // Astromants
+  selian: {
+    trigger: 'batir',
+    // « Quand ta cité atteint 3 symboles différents » : cette construction fait passer de 2 à 3 symboles.
+    eligible: (c, tpl) => {
+      const symbols = new Set(c.city.map(sym));
+      return symbols.size === 2 && !symbols.has(tpl.symbol);
+    },
+    effect: () => ({ prestige: 2, summary: '3 symboles différents dans la cité : +2 prestige' }),
+  },
+  vega: {
+    trigger: 'proteger',
+    eligible: (c, _t, lieu) => {
+      const rs = c.lieux.find((l) => l.id === lieu)?.reinforcements ?? [];
+      return rs.length > 0 && rs.every((r) => r.ownerId === c.playerId);
+    },
+    effect: () => ({ prestige: 1, summary: '+1 prestige (lieu où vous seul êtes engagé)' }),
+  },
+  // Gardiens du Gué
+  oren: {
+    trigger: 'batir',
+    eligible: (c, tpl) => c.city.some((b) => b.templateId === tpl.id),
+    effect: () => ({ priceReduction: 2, summary: '−2 éclats (bâtiment déjà possédé)' }),
+  },
+  maelle: {
+    trigger: 'proteger',
+    eligible: (_c, tpl, lieu) => tpl.symbol === 'gue' && lieu === 'gue',
+    effect: () => ({ eclats: 1, prestige: 1, summary: '+1 éclat et +1 prestige' }),
+  },
+  sabine: {
+    trigger: 'batir',
+    eligible: (_c, tpl) => tpl.income === 2,
+    effect: () => ({ prestige: 2, summary: '+2 prestige (bâtiment qui rapporte 2 éclats)' }),
+  },
+  // Cercle des Ronces
+  iris: {
+    trigger: 'echanger',
+    eligible: (c, tpl) => c.city.length > 0 && sym(c.city[c.city.length - 1]) === tpl.symbol,
+    effect: () => ({ prestige: 2, summary: '+2 prestige (même symbole que votre dernier bâtiment)' }),
+  },
+  pim: {
+    trigger: 'proteger',
+    eligible: (c, _t, lieu) => (c.lieux.find((l) => l.id === lieu)?.reinforcements.length ?? 1) === 0,
+    effect: () => ({ eclats: 1, prestige: 1, summary: '+1 éclat et +1 prestige (lieu encore vide)' }),
+  },
+  aubepine: {
+    trigger: 'proteger',
+    eligible: (c, tpl) => tpl.symbol === 'foret' && c.city.length >= 2,
+    effect: () => ({ eclats: 2, summary: '+2 éclats' }),
+  },
+  // Veilleurs sans Ombre
+  eloane: {
+    trigger: 'batir',
+    eligible: (c, tpl) => tpl.symbol === 'ruines' && countCity(c, 'berges') > 0,
+    effect: (c) => {
+      const n = Math.min(3, countCity(c, 'berges'));
+      return { prestige: n, summary: `+${n} prestige (bâtiments des Berges)` };
+    },
+  },
+  lume: {
+    trigger: 'echanger',
+    eligible: (c, tpl) => countCity(c, tpl.symbol) > 0,
+    effect: (c, tpl) => {
+      const n = Math.min(3, countCity(c, tpl.symbol));
+      return { eclats: n, summary: `+${n} éclat${n > 1 ? 's' : ''} (bâtiments du même symbole)` };
+    },
+  },
   sylv: {
     trigger: 'echanger',
     eligible: (_c, tpl) => tpl.symbol === 'foret',
@@ -124,6 +195,21 @@ const FAMILY_ACTION_TALENTS: Record<string, ActionPowerDef> = {
     trigger: 'proteger',
     eligible: (_c, _t, lieu) => lieu === 'berges',
     effect: () => ({ protection: 1, summary: '+1 protection aux Berges' }),
+  },
+  astromants: {
+    trigger: 'proteger',
+    eligible: (_c, tpl, lieu) => !!lieu && tpl.symbol !== lieu, // sans effet si le symbole correspond déjà
+    effect: (_c, _t, lieu) => ({ matchSymbol: true, summary: `la carte prend le symbole ${LIEU_SHORT[lieu!]} (protection de base 2)` }),
+  },
+  gardiens: {
+    trigger: 'batir',
+    eligible: (_c, tpl) => tpl.symbol === 'gue',
+    effect: () => ({ eclats: 2, summary: '+2 éclats après avoir payé' }),
+  },
+  ronces: {
+    trigger: 'batir',
+    eligible: (_c, tpl) => tpl.symbol === 'foret',
+    effect: () => ({ prestige: 2, summary: '+2 prestige (bâtiment de la Forêt)' }),
   },
   'lune-rousse': {
     trigger: 'proteger',
@@ -216,7 +302,7 @@ export function previewAction(ctx: ActorCtx, choice: Choice): ActionOutcome {
       legal: ok && !reason,
       reason: reason ?? (ok ? undefined : 'Pas assez d’éclats pour ce pouvoir.'),
       lieu,
-      baseProtection: baseProtection(template, lieu),
+      baseProtection: effects.some((e) => e.matchSymbol) ? 2 : baseProtection(template, lieu),
       protectionBonus: sum('protection'),
       eclatsDelta: sum('eclats'),
     };
@@ -238,7 +324,7 @@ export interface SeasonEndFacts {
   season: SeasonIndex;
   playerId: string;
   /** Résultat de chaque lieu menacé : sauvé ou non, et nombre de cartes du joueur. */
-  lieux: { lieu: LieuId; saved: boolean; myCards: number }[];
+  lieux: { lieu: LieuId; saved: boolean; myCards: number; exactThreshold: boolean; sharedMajority: boolean }[];
   lastCardTemplateId: string | null;
   city: Building[];
 }
@@ -278,6 +364,14 @@ export function postSeasonOptions(mode: GameMode, characterId: string | null, po
         }
       }
       break;
+    case 'eris':
+      if (f.lieux.some((l) => l.saved && l.exactThreshold && l.myCards > 0)) {
+        out.push({ id: 'eris', name, summary: 'lieu sauvé avec exactement le seuil requis : +2 prestige', prestige: 2, eclats: 0 });
+      }
+      break;
+    case 'serein':
+      if (f.lieux.some((l) => l.saved && l.sharedMajority)) out.push({ id: 'serein', name, summary: 'majorité partagée sur un lieu sauvé : +2 prestige', prestige: 2, eclats: 0 });
+      break;
     case 'tessa': {
       const builtForest = f.city.some((b) => b.season === f.season && getSeasonCard(b.templateId).symbol === 'foret');
       const engagedForest = f.lieux.some((l) => l.lieu === 'foret' && l.myCards > 0);
@@ -288,8 +382,21 @@ export function postSeasonOptions(mode: GameMode, characterId: string | null, po
   return out;
 }
 
-/** Personnages dont le pouvoir s'applique avant la résolution des menaces. */
-export const PRE_THREAT_POWERS = new Set(['vesper']);
+/**
+ * Pouvoirs automatiques AVANT le versement des éclats de saison (toujours favorables).
+ * Orion : si sa réserve est à 0, +3 éclats.
+ */
+export function seasonStartPower(mode: GameMode, characterId: string | null, powers: PowerUsage, eclats: number): { eclats: number; label: string } | null {
+  if (mode !== 'pouvoirs' || characterId !== 'orion' || powers.personnageUsed || eclats !== 0) return null;
+  return { eclats: 3, label: 'Prévision céleste : réserve vide, +3 éclats avant le versement' };
+}
+
+/** Talent des Veilleurs sans Ombre, appliqué en fin de partie : 1 prestige par lieu distinct sauvé, jusqu'à 3. */
+export function endGameTalent(mode: GameMode, characterId: string | null, powers: PowerUsage, savedLieux: LieuId[]): { prestige: number; label: string } | null {
+  if (mode !== 'pouvoirs' || !characterId || powers.talentUsed || getCharacter(characterId).familyId !== 'veilleurs') return null;
+  const n = Math.min(3, new Set(savedLieux).size);
+  return n ? { prestige: n, label: `Talent des Veilleurs : ${n} lieu${n > 1 ? 'x' : ''} distinct${n > 1 ? 's' : ''} sauvé${n > 1 ? 's' : ''}` } : null;
+}
 
 /** Talents appliqués automatiquement au début d'une saison (seul moment possible, toujours favorable). */
 export function seasonStartTalent(mode: GameMode, characterId: string | null, powers: PowerUsage, season: SeasonIndex): { eclats: number; label: string } | null {

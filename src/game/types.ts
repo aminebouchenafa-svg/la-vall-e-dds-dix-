@@ -141,8 +141,12 @@ export interface GameState {
   /** Choix secrets verrouillés pour le tour en cours. */
   choices: Record<string, Choice | null>;
   lastReveal: RevealEntry[] | null;
-  /** Joueurs qui doivent encore décider d'un pouvoir avant la résolution des menaces (ex. Vesper). */
+  /** Joueurs ayant utilisé Dernière course ce tour : ils choisissent après les annonces des autres. */
+  deferred: string[];
+  /** Joueurs qui doivent encore décider d'un pouvoir avant la résolution des menaces (Vesper d'abord). */
   pendingPreThreat: string[];
+  /** Joueurs ayant déjà pris leur décision avant la résolution des menaces cette saison. */
+  preThreatDone: string[];
   /** Événements à afficher en début de saison ou en fin de saison (pouvoirs automatiques, déplacements…). */
   notices: string[];
   seasonResults: SeasonResult[];

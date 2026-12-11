@@ -9,9 +9,10 @@ import { SEASON_CARDS, getSeasonCard } from '../catalog/seasonCards';
 import type { LieuId, SeasonIndex } from '../catalog/types';
 import {
   describeEffects,
+  endGameTalent,
   postSeasonOptions,
-  PRE_THREAT_POWERS,
   previewAction,
+  seasonStartPower,
   seasonStartTalent,
   type ActionOutcome,
   type ActorCtx,
@@ -107,7 +108,9 @@ export function createGame(players: NewPlayer[], seed: number = Date.now(), mode
     lieux: [],
     choices,
     lastReveal: null,
+    deferred: [],
     pendingPreThreat: [],
+    preThreatDone: [],
     notices: [],
     seasonResults: [],
     log: [],
@@ -165,7 +168,16 @@ function beginSeason(state: GameState, season: SeasonIndex): GameState {
   state.lieux = SEASONS[season].lieux.map((id) => ({ id, reinforcements: [] }));
   state.notices = [];
   for (const p of state.players) p.hand = state.decks[season].splice(0, HAND_SIZE);
-  // (Pouvoirs « avant le versement » : Orion vérifiera sa réserve ici.)
+  // Pouvoirs « avant le versement » : Orion vérifie sa réserve.
+  for (const p of resolutionOrder(state)) {
+    const power = seasonStartPower(state.mode, p.characterId, p.powers, p.eclats);
+    if (power) {
+      p.eclats += power.eclats;
+      p.powers.personnageUsed = true;
+      state.notices.push(`${p.name} — ${power.label}.`);
+      state.log.push(`${p.name} — ${power.label}.`);
+    }
+  }
   for (const p of state.players) p.eclats += SEASON_INCOME;
   // Pouvoirs « après le versement » (talent des Névarns au Grand Gel).
   for (const p of resolutionOrder(state)) {
@@ -240,6 +252,7 @@ export function legalChoices(state: GameState, playerId: string): Choice[] {
 
 export function validateChoice(state: GameState, playerId: string, choice: Choice): string | null {
   if (state.phase !== 'choosing') return 'Ce n’est pas le moment de choisir une carte.';
+  if (state.deferred.includes(playerId) && !othersLocked(state, playerId)) return 'Attendez les choix des autres joueurs (Dernière course).';
   const player = getPlayer(state, playerId);
   if (!player.hand.some((c) => c.uid === choice.cardUid)) return 'Cette carte n’est pas dans votre main.';
   if (!['batir', 'proteger', 'echanger'].includes(choice.action)) return 'Action inconnue.';
@@ -263,6 +276,37 @@ export function submitChoice(state: GameState, playerId: string, choice: Choice)
 }
 
 export const allChoicesLocked = (state: GameState) => state.players.every((p) => state.choices[p.id]);
+
+const othersLocked = (state: GameState, playerId: string) =>
+  state.players.every((p) => p.id === playerId || state.deferred.includes(p.id) || state.choices[p.id]);
+
+/** Tilio — Dernière course : au dernier tour, choisir sa carte après les annonces des autres. */
+export function canDeclareLastRun(state: GameState, playerId: string): boolean {
+  const p = getPlayer(state, playerId);
+  return state.mode === 'pouvoirs' && state.phase === 'choosing' && state.turn === TURNS_PER_SEASON && p.characterId === 'tilio'
+    && !p.powers.personnageUsed && !state.choices[playerId] && !state.deferred.includes(playerId);
+}
+
+export function declareLastRun(state: GameState, playerId: string): GameState {
+  if (!canDeclareLastRun(state, playerId)) throw new Error('Dernière course n’est pas utilisable maintenant.');
+  const next = clone(state);
+  const p = getPlayer(next, playerId);
+  p.powers.personnageUsed = true;
+  next.deferred.push(playerId);
+  next.log.push(`${p.name} utilise Dernière course : il choisira après les annonces des autres joueurs.`);
+  return next;
+}
+
+/** Choix annoncés par les autres, visibles uniquement par un joueur qui a utilisé Dernière course. */
+export function announcedChoices(state: GameState, playerId: string): { playerId: string; templateId: string; choice: Choice }[] {
+  if (!state.deferred.includes(playerId) || !othersLocked(state, playerId)) return [];
+  return state.players
+    .filter((p) => p.id !== playerId && state.choices[p.id])
+    .map((p) => {
+      const c = state.choices[p.id]!;
+      return { playerId: p.id, templateId: p.hand.find((h) => h.uid === c.cardUid)!.templateId, choice: c };
+    });
+}
 
 // ---------------------------------------------------------------------------------------------
 // Révélation et résolution d'un tour
@@ -313,11 +357,15 @@ export function resolveTurn(state: GameState): GameState {
       entry.effects = describeEffects(o.effects);
       if (o.prestige) entry.prestige = o.prestige;
     }
+    if (next.deferred.includes(player.id)) {
+      entry.effects = [`${getCharacter(player.characterId!).power.name} : choix fait après les annonces des autres`, ...(entry.effects ?? [])];
+    }
     reveal.push(entry);
     next.log.push(describeReveal(next, entry));
   }
   next.lastReveal = reveal.sort((a, b) => getPlayer(next, a.playerId).seat - getPlayer(next, b.playerId).seat);
   for (const id of Object.keys(next.choices)) next.choices[id] = null;
+  next.deferred = [];
   next.phase = 'reveal';
   return next;
 }
@@ -372,8 +420,70 @@ function discardLastCards(state: GameState): GameState {
       result.lastCards.push({ playerId: p.id, templateId: card.templateId });
     }
   }
-  // Pouvoirs avant la résolution des menaces (Vesper), dans l'ordre de sélection.
-  state.pendingPreThreat = resolutionOrder(state).filter((p) => preThreatOptions(state, p.id).length > 0).map((p) => p.id);
+  // Pouvoirs avant la résolution des menaces : Vesper d'abord, puis les autres dans l'ordre de sélection.
+  state.preThreatDone = [];
+  return nextPreThreat(state);
+}
+
+export interface PreThreatOption {
+  id: string;
+  kind: 'vesper' | 'mora' | 'murmure';
+  name: string;
+  summary: string;
+  /** Vesper : carte déplacée. */
+  uid?: string;
+  templateId?: string;
+  from?: LieuId;
+  to?: LieuId;
+  before?: number;
+  after?: number;
+  /** Mora : cartes renforcées. Murmure : éclats gagnés. */
+  uids?: string[];
+  eclats?: number;
+}
+
+/** Pouvoirs utilisables par ce joueur avant la résolution des menaces. */
+export function preThreatOptions(state: GameState, playerId: string): PreThreatOption[] {
+  const p = getPlayer(state, playerId);
+  if (state.mode !== 'pouvoirs' || !p.characterId || p.powers.personnageUsed) return [];
+  const name = getCharacter(p.characterId).power.name ?? '';
+  const out: PreThreatOption[] = [];
+  if (p.characterId === 'vesper') {
+    for (const lieu of state.lieux) {
+      const other = state.lieux.find((l) => l.id !== lieu.id);
+      if (!other) continue;
+      for (const r of lieu.reinforcements.filter((x) => x.ownerId === playerId)) {
+        const after = baseProtection(getSeasonCard(r.templateId), other.id) + r.bonus;
+        out.push({
+          id: `vesper:${r.uid}`, kind: 'vesper', name, uid: r.uid, templateId: r.templateId, from: lieu.id, to: other.id, before: r.protection, after,
+          summary: `${getSeasonCard(r.templateId).name} : ${LIEU_SHORT[lieu.id]} → ${LIEU_SHORT[other.id]} (${r.protection} → ${after})`,
+        });
+      }
+    }
+  }
+  if (p.characterId === 'mora') {
+    const mine = state.lieux.find((l) => l.id === 'foret')?.reinforcements.filter((r) => r.ownerId === playerId) ?? [];
+    if (mine.length) {
+      const uids = mine.slice(0, 2).map((r) => r.uid);
+      out.push({ id: 'mora', kind: 'mora', name, uids, summary: `+1 protection à ${uids.length} carte${uids.length > 1 ? 's' : ''} en Forêt` });
+    }
+  }
+  if (p.characterId === 'murmure') {
+    const rivals = state.lieux.find((l) => l.id === 'ruines')?.reinforcements.filter((r) => r.ownerId !== playerId).length ?? 0;
+    if (rivals) {
+      const n = Math.min(3, rivals);
+      out.push({ id: 'murmure', kind: 'murmure', name, eclats: n, summary: `+${n} éclat${n > 1 ? 's' : ''} (cartes rivales aux Ruines)` });
+    }
+  }
+  return out;
+}
+
+/** Calcule le prochain joueur qui doit décider ; résout les menaces quand plus personne n'a de décision. */
+function nextPreThreat(state: GameState): GameState {
+  const order = [...resolutionOrder(state)].sort((a, b) => Number(b.characterId === 'vesper') - Number(a.characterId === 'vesper'));
+  state.pendingPreThreat = order
+    .filter((p) => !state.preThreatDone.includes(p.id) && preThreatOptions(state, p.id).length > 0)
+    .map((p) => p.id);
   if (state.pendingPreThreat.length) {
     state.phase = 'preThreat';
     return state;
@@ -381,53 +491,39 @@ function discardLastCards(state: GameState): GameState {
   return resolveThreats(state);
 }
 
-export interface VesperMove {
-  uid: string;
-  templateId: string;
-  from: LieuId;
-  to: LieuId;
-  before: number;
-  after: number;
-}
-
-/** Déplacements possibles avec Renfort de nuit : une de ses cartes engagées vers l'autre lieu menacé. */
-export function preThreatOptions(state: GameState, playerId: string): VesperMove[] {
-  const p = getPlayer(state, playerId);
-  if (state.mode !== 'pouvoirs' || !p.characterId || p.powers.personnageUsed || !PRE_THREAT_POWERS.has(p.characterId)) return [];
-  const out: VesperMove[] = [];
-  for (const lieu of state.lieux) {
-    const other = state.lieux.find((l) => l.id !== lieu.id);
-    if (!other) continue;
-    for (const r of lieu.reinforcements.filter((x) => x.ownerId === playerId)) {
-      const base = baseProtection(getSeasonCard(r.templateId), other.id);
-      out.push({ uid: r.uid, templateId: r.templateId, from: lieu.id, to: other.id, before: r.protection, after: base + r.bonus });
-    }
-  }
-  return out;
-}
-
-/** Décision d'un joueur avant la résolution des menaces (`uid` de la carte à déplacer, ou null pour passer). */
-export function decidePreThreat(state: GameState, playerId: string, moveUid: string | null): GameState {
+/** Décision d'un joueur avant la résolution des menaces (`optionId`, ou null pour garder son pouvoir). */
+export function decidePreThreat(state: GameState, playerId: string, optionId: string | null): GameState {
   if (state.phase !== 'preThreat' || state.pendingPreThreat[0] !== playerId) throw new Error('Aucune décision attendue de ce joueur.');
   const next = clone(state);
   const player = getPlayer(next, playerId);
-  if (moveUid) {
-    const move = preThreatOptions(next, playerId).find((m) => m.uid === moveUid);
-    if (!move) throw new Error('Déplacement impossible.');
-    const from = next.lieux.find((l) => l.id === move.from)!;
-    const to = next.lieux.find((l) => l.id === move.to)!;
-    const [r] = from.reinforcements.splice(from.reinforcements.findIndex((x) => x.uid === moveUid), 1);
-    r.lieu = to.id;
-    r.base = baseProtection(getSeasonCard(r.templateId), to.id); // protection de base recalculée
-    r.protection = r.base + r.bonus; // bonus déjà appliqués conservés
-    to.reinforcements.push(r);
+  if (optionId) {
+    const opt = preThreatOptions(next, playerId).find((o) => o.id === optionId);
+    if (!opt) throw new Error('Pouvoir impossible à utiliser.');
+    if (opt.kind === 'vesper') {
+      const from = next.lieux.find((l) => l.id === opt.from)!;
+      const to = next.lieux.find((l) => l.id === opt.to)!;
+      const [r] = from.reinforcements.splice(from.reinforcements.findIndex((x) => x.uid === opt.uid), 1);
+      r.lieu = to.id;
+      r.base = baseProtection(getSeasonCard(r.templateId), to.id); // protection de base recalculée
+      r.protection = r.base + r.bonus; // bonus déjà appliqués conservés
+      to.reinforcements.push(r);
+    } else if (opt.kind === 'mora') {
+      for (const r of next.lieux.find((l) => l.id === 'foret')!.reinforcements) {
+        if (opt.uids!.includes(r.uid)) {
+          r.bonus += 1;
+          r.protection += 1;
+        }
+      }
+    } else {
+      player.eclats += opt.eclats!;
+    }
     player.powers.personnageUsed = true;
-    const msg = `${player.name} — ${getCharacter(player.characterId!).power.name} : ${getSeasonCard(r.templateId).name} passe de ${LIEU_SHORT[move.from]} à ${LIEU_SHORT[move.to]} (${move.before} → ${r.protection} protection${r.protection > 1 ? 's' : ''}).`;
+    const msg = `${player.name} — ${opt.name} : ${opt.summary}.`;
     next.notices.push(msg);
     next.log.push(msg);
   }
-  next.pendingPreThreat.shift();
-  return next.pendingPreThreat.length ? next : resolveThreats(next);
+  next.preThreatDone.push(playerId);
+  return nextPreThreat(next);
 }
 
 function resolveThreats(state: GameState): GameState {
@@ -440,6 +536,7 @@ function resolveThreats(state: GameState): GameState {
   }
   state.lieux = [];
   state.pendingPreThreat = [];
+  state.preThreatDone = [];
   state.phase = 'seasonEnd';
   return state;
 }
@@ -482,7 +579,13 @@ export function seasonEndOptions(state: GameState, playerId: string): PostSeason
   return postSeasonOptions(state.mode, p.characterId, p.powers, {
     season: state.season,
     playerId,
-    lieux: result.lieux.map((l) => ({ lieu: l.lieu, saved: l.saved, myCards: l.contributions.find((c) => c.playerId === playerId)?.cards ?? 0 })),
+    lieux: result.lieux.map((l) => ({
+      lieu: l.lieu,
+      saved: l.saved,
+      myCards: l.contributions.find((c) => c.playerId === playerId)?.cards ?? 0,
+      exactThreshold: l.saved && l.total === l.threshold,
+      sharedMajority: l.majority.length > 1 && l.majority.includes(playerId),
+    })),
     lastCardTemplateId: result.lastCards.find((c) => c.playerId === playerId)?.templateId ?? null,
     city: p.city,
   });
@@ -506,6 +609,15 @@ export function continueAfterSeasonEnd(state: GameState): GameState {
   if (state.phase !== 'seasonEnd') throw new Error('La saison n’est pas terminée.');
   const next = clone(state);
   if (next.season < 2) return beginSeason(next, (next.season + 1) as SeasonIndex);
+  // Talents de fin de partie (Veilleurs sans Ombre), dans l'ordre de sélection.
+  for (const p of resolutionOrder(next)) {
+    const t = endGameTalent(next.mode, p.characterId, p.powers, p.savedLieux);
+    if (t) {
+      p.powers.talentUsed = true;
+      p.prestigeLog.push({ season: 2, source: 'pouvoir', amount: t.prestige, label: t.label });
+      next.log.push(`${p.name} — ${t.label} : +${t.prestige} prestige.`);
+    }
+  }
   next.phase = 'finished';
   next.log.push('Fin du Grand Gel : la partie est terminée.');
   return next;

@@ -67,11 +67,13 @@ function atSeason(s: GameState, season: SeasonIndex, lieux: [LieuId, LieuId]) {
 
 describe('mode avec pouvoirs : choix des personnages', () => {
   it('ne propose que les personnages dont pouvoir et talent sont complets', () => {
-    const playable = CHARACTERS.filter(isPlayableWithPowers).map((c) => c.id).sort();
-    expect(playable).toEqual(['asha', 'bram', 'corail', 'liora', 'marza', 'miro', 'nereis', 'nivelle', 'ondelle', 'rokhan', 'skarn', 'solveig', 'sylv', 'tessa', 'vesper', 'ysandre'].sort());
+    const playable = CHARACTERS.filter(isPlayableWithPowers);
+    // Huit familles reçues ; Revenants de Terre-Cendre et Tailleurs de Roc restent à fournir.
+    expect(playable).toHaveLength(32);
+    expect(new Set(CHARACTERS.filter((c) => !isPlayableWithPowers(c)).map((c) => c.familyId))).toEqual(new Set(['terre-cendre', 'tailleurs']));
     const s = createGame(PLAYERS, 1, 'pouvoirs');
-    expect(availableCharacters(s)).toHaveLength(16);
-    expect(() => chooseCharacter(s, currentDrafter(s)!, 'orion')).toThrow(/pas encore jouable/);
+    expect(availableCharacters(s)).toHaveLength(32);
+    expect(() => chooseCharacter(s, currentDrafter(s)!, 'nox')).toThrow(/pas encore jouable/);
   });
 
   it('en mode découverte, aucun pouvoir ne peut être utilisé', () => {
@@ -154,8 +156,8 @@ describe('Maisons du Crépuscule', () => {
     s = continueAfterReveal(s);
     expect(s.phase).toBe('preThreat');
     expect(s.pendingPreThreat).toEqual(['j1']);
-    expect(preThreatOptions(s, 'j1')).toEqual([{ uid: 'v1', templateId: 'degel-pont-des-trois-arches', from: 'berges', to: 'gue', before: 2, after: 3 }]);
-    s = decidePreThreat(s, 'j1', 'v1');
+    expect(preThreatOptions(s, 'j1')).toEqual([expect.objectContaining({ id: 'vesper:v1', uid: 'v1', from: 'berges', to: 'gue', before: 2, after: 3 })]);
+    s = decidePreThreat(s, 'j1', 'vesper:v1');
     expect(s.phase).toBe('seasonEnd');
     const gueResult = s.seasonResults[0].lieux.find((l) => l.lieu === 'gue')!;
     // Gué : 2 (j2) + 2 de base recalculée + 1 de bonus = 5 ≥ 4, sauvé ; Vesper majoritaire.

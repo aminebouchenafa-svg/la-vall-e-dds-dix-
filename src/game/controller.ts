@@ -1,9 +1,13 @@
 /** Orchestration : relie le moteur et les décisions des bots. */
 import type { BotView } from './bots';
-import { decideCharacter, decideSeasonEnd, decideTurn, decideVesper } from './bots';
+import { decideCharacter, decideLastRun, decidePreThreatPower, decideSeasonEnd, decideTurn } from './bots';
 import {
   actorCtx,
   allChoicesLocked,
+  announcedChoices,
+  canDeclareLastRun,
+  declareLastRun,
+  previewChoice,
   availableCharacters,
   chooseCharacter,
   continueAfterReveal,
@@ -60,8 +64,35 @@ export function lockBotChoices(state: GameState): GameState {
   if (state.phase !== 'choosing') return state;
   let s = state;
   for (const p of s.players) {
-    if (p.isHuman || s.choices[p.id]) continue;
+    if (p.isHuman || s.choices[p.id] || s.deferred.includes(p.id)) continue;
+    if (canDeclareLastRun(s, p.id) && decideLastRun(s.season)) {
+      s = declareLastRun(s, p.id);
+      continue;
+    }
     s = submitChoice(s, p.id, decideTurn(botView(s, p.id), botRandom(s, p.id)));
+  }
+  return lockDeferredBots(s);
+}
+
+/** Vue d'un joueur ayant utilisé Dernière course : elle inclut les renforts annoncés par les autres. */
+function deferredView(s: GameState, id: string): BotView {
+  const view = botView(s, id);
+  view.announced = announcedChoices(s, id)
+    .filter((a) => a.choice.action === 'proteger')
+    .map((a) => {
+      const o = previewChoice(s, a.playerId, a.choice);
+      return { lieu: a.choice.lieu!, ownerId: a.playerId, protection: o.baseProtection! + o.protectionBonus! };
+    });
+  return view;
+}
+
+/** Un bot qui a utilisé Dernière course choisit, une fois les autres choix annoncés. */
+export function lockDeferredBots(state: GameState): GameState {
+  let s = state;
+  for (const id of s.deferred) {
+    if (getPlayer(s, id).isHuman || s.choices[id]) continue;
+    if (announcedChoices(s, id).length < s.players.length - 1) continue; // les autres n'ont pas encore tous choisi
+    s = submitChoice(s, id, decideTurn(deferredView(s, id), botRandom(s, id)));
   }
   return s;
 }
@@ -74,7 +105,7 @@ export function botPreThreat(state: GameState, playerId: string): GameState {
     threshold: threshold(state.players.length),
     lieux: state.lieux.map((l) => ({ id: l.id, reinforcements: l.reinforcements.map((r) => ({ uid: r.uid, ownerId: r.ownerId, protection: r.protection })) })),
   };
-  return decidePreThreat(state, playerId, decideVesper(view, preThreatOptions(state, playerId)));
+  return decidePreThreat(state, playerId, decidePreThreatPower(view, preThreatOptions(state, playerId)));
 }
 
 /** Les bots décident tant que ce n'est pas au tour d'un humain. */
@@ -101,9 +132,10 @@ export function settleBots(state: GameState): GameState {
   return runSeasonEndBots(runPreThreatBots(lockBotChoices(state)));
 }
 
-/** Résout le tour si tous les choix sont verrouillés. */
+/** Résout le tour si tous les choix sont verrouillés (après le choix différé éventuel d'un bot Tilio). */
 export function resolveIfReady(state: GameState): GameState {
-  return state.phase === 'choosing' && allChoicesLocked(state) ? resolveTurn(state) : state;
+  const s = state.phase === 'choosing' ? lockDeferredBots(state) : state;
+  return s.phase === 'choosing' && allChoicesLocked(s) ? resolveTurn(s) : s;
 }
 
 /**
@@ -126,8 +158,15 @@ export function autoPlay(state: GameState, onStep?: (s: GameState) => void): Gam
     if (++guard > 1000) throw new Error('Partie bloquée.');
     if (s.phase === 'draft') s = botDraftStep(s);
     else if (s.phase === 'choosing') {
-      for (const p of s.players) {
-        if (!s.choices[p.id]) s = submitChoice(s, p.id, decideTurn(botView(s, p.id), botRandom(s, p.id)));
+      // Le joueur « humain » est piloté comme un bot, Dernière course comprise.
+      const human = s.players.find((p) => p.isHuman)!;
+      if (!s.choices[human.id] && !s.deferred.includes(human.id)) {
+        if (canDeclareLastRun(s, human.id) && decideLastRun(s.season)) s = declareLastRun(s, human.id);
+        else s = submitChoice(s, human.id, decideTurn(botView(s, human.id), botRandom(s, human.id)));
+      }
+      s = lockBotChoices(s);
+      if (s.deferred.includes(human.id) && !s.choices[human.id]) {
+        s = submitChoice(s, human.id, decideTurn(deferredView(s, human.id), botRandom(s, human.id)));
       }
       s = resolveTurn(s);
     } else if (s.phase === 'preThreat') s = botPreThreat(s, s.pendingPreThreat[0]);

@@ -17,6 +17,8 @@ export interface BotView extends ActorCtx {
   /** Renforts déjà posés (publics), avant les révélations du tour. */
   lieux: { id: LieuId; reinforcements: { ownerId: string; protection: number }[] }[];
   opponents: { id: string; eclats: number; city: Building[]; handSize: number }[];
+  /** Renforts annoncés par les autres ce tour (visibles seulement avec Dernière course). */
+  announced?: { lieu: LieuId; ownerId: string; protection: number }[];
 }
 
 /** Valeur estimée d'un éclat en prestige, selon le moment de la partie. */
@@ -31,14 +33,15 @@ const holdValue = (view: BotView) => [1.0, 0.6, 0.15][view.season];
 
 function protectValue(view: BotView, lieuId: LieuId, p: number): number {
   const lieu = view.lieux.find((l) => l.id === lieuId)!;
-  const total = lieu.reinforcements.reduce((s, r) => s + r.protection, 0);
-  const mine = lieu.reinforcements.filter((r) => r.ownerId === view.playerId).reduce((s, r) => s + r.protection, 0);
+  const known = [...lieu.reinforcements, ...(view.announced ?? []).filter((a) => a.lieu === lieuId)];
+  const total = known.reduce((s, r) => s + r.protection, 0);
+  const mine = known.filter((r) => r.ownerId === view.playerId).reduce((s, r) => s + r.protection, 0);
   const others = new Map<string, number>();
-  for (const r of lieu.reinforcements) if (r.ownerId !== view.playerId) others.set(r.ownerId, (others.get(r.ownerId) ?? 0) + r.protection);
+  for (const r of known) if (r.ownerId !== view.playerId) others.set(r.ownerId, (others.get(r.ownerId) ?? 0) + r.protection);
   const bestOther = Math.max(0, ...others.values());
   const turnsAfter = TURNS_PER_SEASON - view.turn;
-  // Contributions attendues des autres joueurs ce tour-ci et aux tours suivants.
-  const expectedOthers = (view.playerCount - 1) * (turnsAfter + 1) * 0.3;
+  // Contributions attendues des autres joueurs aux tours suivants (et ce tour-ci si leurs choix sont inconnus).
+  const expectedOthers = (view.playerCount - 1) * (turnsAfter + (view.announced ? 0 : 1)) * 0.3;
   const gap = total + p + expectedOthers - view.threshold;
   const pSave = total + p >= view.threshold ? 0.97 : 1 / (1 + Math.exp(-1.6 * (gap + 0.2)));
   const myAfter = mine + p;
@@ -175,6 +178,21 @@ export function decideVesper(
   const needed = view.season === 2 ? 1 : 2; // occasions rares : un gain modeste suffit
   return best && best.gain >= needed ? best.uid : null;
 }
+
+/** Mora et Murmure n'ont qu'une occasion par partie (Forêt et Ruines ne sont menacées qu'aux Brumes) : ils l'utilisent. */
+export function decidePreThreatPower(
+  view: Parameters<typeof decideVesper>[0],
+  options: { id: string; kind: string; uid?: string; from?: LieuId; to?: LieuId; after?: number }[],
+): string | null {
+  const simple = options.find((o) => o.kind === 'mora' || o.kind === 'murmure');
+  if (simple) return simple.id;
+  const moves = options.filter((o) => o.kind === 'vesper').map((o) => ({ uid: o.uid!, from: o.from!, to: o.to!, after: o.after! }));
+  const uid = decideVesper(view, moves);
+  return uid ? `vesper:${uid}` : null;
+}
+
+/** Tilio utilise Dernière course au dernier tour des Brumes ou du Grand Gel. */
+export const decideLastRun = (season: number) => season >= 1;
 
 /** Pouvoirs de fin de saison : utilise le meilleur s'il vaut assez, sinon le garde. */
 export function decideSeasonEnd(season: number, options: PostSeasonOption[]): string | null {

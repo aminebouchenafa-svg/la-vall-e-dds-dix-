@@ -38,15 +38,21 @@ export const FAMILIES: Family[] = [
   },
   {
     id: 'astromants', name: 'Astromants', kind: 'Mages', color: '#4b3f9e',
-    talent: pending(['Permet de traiter le symbole du renfort comme identique au lieu choisi pour cet engagement.']),
+    talent: card('Talent de famille', 'Quand tu engages une carte, tu peux lui donner le symbole du lieu choisi.', [
+      'Permet de traiter le symbole du renfort comme identique au lieu choisi pour cet engagement.',
+    ]),
   },
-  { id: 'gardiens', name: 'Gardiens du Gué', kind: 'Humains', color: '#3f7a3a', talent: pending() },
-  { id: 'ronces', name: 'Cercle des Ronces', kind: 'Sorciers', color: '#5e7a24', talent: pending() },
+  { id: 'gardiens', name: 'Gardiens du Gué', kind: 'Humains', color: '#3f7a3a',
+    talent: card('Talent de famille', 'Quand tu bâtis au Gué, gagne 2 éclats après avoir payé.'),
+  },
+  { id: 'ronces', name: 'Cercle des Ronces', kind: 'Sorciers', color: '#5e7a24',
+    talent: card('Talent de famille', 'Quand tu construis un bâtiment de la Forêt, gagne 2 prestige.'),
+  },
   {
     id: 'veilleurs', name: 'Veilleurs sans Ombre', kind: 'Fantômes', color: '#7a8a96',
-    talent: pending([
-      'Suit les lieux distincts que le joueur a contribué à sauver ; barème indiqué sur la carte.',
+    talent: card('Talent de famille', 'En fin de partie, gagne 1 prestige par lieu différent que tu as contribué à sauver, jusqu’à 3.', [
       'Les Berges sauvées deux fois comptent comme un seul lieu distinct.',
+      'Seul moment possible et toujours favorable : appliqué automatiquement.',
     ]),
   },
   { id: 'terre-cendre', name: 'Revenants de Terre-Cendre', kind: 'Morts-vivants', color: '#5a4a3e', talent: pending() },
@@ -90,14 +96,38 @@ const POWERS: Record<string, PowerText> = {
   Rokhan: card('Poutre de secours', 'Quand tu construis un bâtiment, gagne 2 prestige si tu as déjà engagé une carte cette saison.'),
   Asha: card('Garde du premier tour', 'Si tu engages une carte au premier tour d’une saison, ajoute 1 protection et gagne 1 éclat.'),
   Sylv: card('Piste du lendemain', 'Quand tu échanges une carte de la Forêt, récupère 1 éclat supplémentaire et gagne 1 prestige.'),
+  // Astromants
+  Sélian: card('Atlas des bâtisseurs', 'Quand ta cité atteint 3 symboles de bâtiment différents, gagne 2 prestige.'),
+  Éris: card('Alignement parfait', 'Si un lieu où tu as engagé une carte est sauvé avec exactement le seuil requis, gagne 2 prestige.'),
+  Orion: card('Prévision céleste', 'Avant de recevoir tes éclats de saison, si tu en as 0, gagne 3 éclats.', [
+    'Orion vérifie sa réserve avant le versement des cinq éclats de début de saison.',
+    'Toujours favorable : appliqué automatiquement dès que la condition est remplie.',
+  ]),
+  Véga: card('Orbite solitaire', 'Si tu engages une carte sur un lieu où toi seul as déjà engagé une carte, gagne 1 prestige.'),
+  // Gardiens du Gué
+  Oren: card('Plan réutilisé', 'Quand tu bâtis un bâtiment dont tu possèdes déjà un exemplaire, paie 2 éclats de moins.'),
+  Maëlle: card('Garde du Gué', 'Quand tu engages une carte du Gué au Gué, gagne 1 éclat et 1 prestige.'),
+  Tilio: card('Dernière course', 'Au dernier tour d’une saison, tu peux choisir ta carte après les révélations des autres joueurs.', [
+    'Lorsqu’il utilise sa capacité, Tilio voit les cartes et actions annoncées par les autres avant de révéler son propre choix.',
+  ]),
+  Sabine: card('Bonne affaire', 'Quand tu bâtis un bâtiment qui rapporte 2 éclats à sa construction, gagne aussi 2 prestige.'),
+  // Cercle des Ronces
+  Aubépine: card('Infusion de racines', 'Quand tu engages une carte portant le symbole Forêt, gagne 2 éclats si ta cité compte déjà deux bâtiments.'),
+  Mora: card('Haie enchantée', 'Avant de résoudre la menace en Forêt, ajoute 1 protection à chacune de tes cartes qui y sont engagées, au maximum à deux cartes.', [
+    'Résolu après le déplacement de Vesper.',
+  ]),
+  Pim: card('Lueurs de secours', 'Si tu engages une carte dans un lieu où aucune carte n’a encore été engagée, gagne 1 éclat et 1 prestige.'),
+  Iris: card('Miroir de rosée', 'Quand tu échanges une carte, gagne 2 prestige si son symbole correspond au dernier bâtiment que tu as construit.'),
+  // Veilleurs sans Ombre
+  Éloane: card('Vitraux du lac', 'Quand tu bâtis dans les Ruines, gagne 1 prestige par bâtiment des Berges dans ta cité, jusqu’à 3.'),
+  Serein: card('Vigile partagée', 'Si tu partages la majorité sur un lieu sauvé, gagne 2 prestige.'),
+  Lume: card('Inventaire des ombres', 'Quand tu échanges une carte, gagne 1 éclat par bâtiment du même symbole dans ta cité, jusqu’à 3.'),
+  Murmure: card('Écho des Ruines', 'Avant de résoudre la menace aux Ruines, gagne 1 éclat par carte que tes rivaux y ont engagée, jusqu’à 3.'),
   Tessa: card('Feu de meute', 'En fin de saison, gagne 2 prestige si tu as construit un bâtiment de la Forêt et engagé une carte en Forêt cette saison.'),
 };
 
 const NOTES: Record<string, string[]> = {
-  Orion: ['Vérifie sa réserve avant le versement des cinq éclats de début de saison.'],
-  Tilio: ['Lorsqu’il utilise sa capacité, voit les cartes et actions annoncées par les autres avant de révéler son propre choix.'],
   Nox: ['Peut échanger sa dernière carte de main avant la résolution des menaces.'],
-  Mora: ['Résolu après le déplacement de Vesper.'],
 };
 
 /** Supprime accents et espaces pour obtenir un identifiant de fichier stable. */
