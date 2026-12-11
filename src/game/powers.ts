@@ -395,7 +395,7 @@ export interface SeasonEndFacts {
   season: SeasonIndex;
   playerId: string;
   /** Résultat de chaque lieu menacé : sauvé ou non, et nombre de cartes du joueur. */
-  lieux: { lieu: LieuId; saved: boolean; myCards: number; exactThreshold: boolean; sharedMajority: boolean }[];
+  lieux: { lieu: LieuId; saved: boolean; myCards: number; exactThreshold: boolean; sharedMajority: boolean; hasMajority?: boolean }[];
   lastCardTemplateId: string | null;
   city: Building[];
 }
@@ -432,6 +432,14 @@ export function postSeasonOptions(mode: GameMode, characterId: string | null, po
         if (l.saved && l.myCards > 0) {
           const n = Math.min(3, l.myCards);
           out.push({ id: `bram:${l.lieu}`, name, summary: `${LIEU_SHORT[l.lieu]} sauvé : +${n} éclat${n > 1 ? 's' : ''}`, prestige: 0, eclats: n });
+        }
+      }
+      break;
+    case 'sepia':
+      for (const l of f.lieux) {
+        if (l.saved && l.myCards > 0 && !l.hasMajority) {
+          const n = Math.min(2, l.myCards);
+          out.push({ id: `sepia:${l.lieu}`, name, summary: `${LIEU_SHORT[l.lieu]} sauvé sans la majorité : +${n} prestige`, prestige: n, eclats: 0 });
         }
       }
       break;

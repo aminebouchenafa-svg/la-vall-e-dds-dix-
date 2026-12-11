@@ -74,22 +74,6 @@ Déposez chaque image exactement à ce chemin (dans `public/`). Format WebP (opt
 - Barka → `cartes/personnages/tailleurs/barka.webp`
 - Talent de famille (si carte dédiée) → `cartes/personnages/tailleurs/talent.webp`
 
-### rion
-- Vérifie sa réserve avant le versement des cinq éclats de début de saison. → `cartes/personnages/rion/verifie-sa-reserve-avant-le-versement-des-cinq-eclats-de-debut-de-saison.webp`
-- Talent de famille (si carte dédiée) → `cartes/personnages/rion/talent.webp`
-
-### ilio
-- Lorsqu’il utilise sa capacité, voit les cartes et actions annoncées par les autres avant de révéler son propre choix. → `cartes/personnages/ilio/lorsqu-il-utilise-sa-capacite-voit-les-cartes-et-actions-annoncees-par-les-autres-avant-de-reveler-son-propre-choix.webp`
-- Talent de famille (si carte dédiée) → `cartes/personnages/ilio/talent.webp`
-
-### ox
-- Peut échanger sa dernière carte de main avant la résolution des menaces. → `cartes/personnages/ox/peut-echanger-sa-derniere-carte-de-main-avant-la-resolution-des-menaces.webp`
-- Talent de famille (si carte dédiée) → `cartes/personnages/ox/talent.webp`
-
-### ora
-- Résolu après le déplacement de Vesper. → `cartes/personnages/ora/resolu-apres-le-deplacement-de-vesper.webp`
-- Talent de famille (si carte dédiée) → `cartes/personnages/ora/talent.webp`
-
 ## Cartes Saison
 
 - Balise des eaux basses → `cartes/saisons/degel-balise-des-eaux-basses.webp`

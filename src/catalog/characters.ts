@@ -127,11 +127,12 @@ const POWERS: Record<string, PowerText> = {
   Serein: card('Vigile partagée', 'Si tu partages la majorité sur un lieu sauvé, gagne 2 prestige.'),
   Lume: card('Inventaire des ombres', 'Quand tu échanges une carte, gagne 1 éclat par bâtiment du même symbole dans ta cité, jusqu’à 3.'),
   Murmure: card('Écho des Ruines', 'Avant de résoudre la menace aux Ruines, gagne 1 éclat par carte que tes rivaux y ont engagée, jusqu’à 3.'),
-  // Revenants de Terre-Cendre (carte de Sépia non reçue)
+  // Revenants de Terre-Cendre
   Brann: card('Mosaïque rapiécée', 'Quand tu bâtis dans les Ruines, gagne 2 éclats si tu as échangé une carte au tour précédent.', [
     'Interprétation : « tour précédent » = tour juste avant, dans la même saison (impossible au premier tour d’une saison). À confirmer.',
   ]),
   Dalia: card('Jardin de cendre', 'Quand tu engages une carte aux Ruines, gagne 2 prestige si tu n’as encore bâti aucun bâtiment des Ruines.'),
+  Sépia: card('Lanterne des oubliés', 'Sur un lieu sauvé où tu n’as pas la majorité, gagne 1 prestige par carte que tu y as engagée, jusqu’à 2.'),
   Nox: card('Seconde fouille', 'Après ton dernier tour d’une saison, si ta carte restante coûte 4 ou plus, tu peux l’échanger au lieu de l’écarter.', [
     'L’échange a lieu avant la résolution des menaces (+2 éclats ; le talent de famille peut s’y ajouter).',
   ]),

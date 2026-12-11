@@ -284,6 +284,7 @@ export function submitChoice(state: GameState, playerId: string, choice: Choice)
     ...(choice.action === 'proteger' ? { lieu: choice.lieu } : {}),
     ...(choice.usePower ? { usePower: true } : {}),
     ...(choice.useTalent ? { useTalent: true } : {}),
+    ...(choice.usePower && choice.targetUid ? { targetUid: choice.targetUid } : {}),
   };
   return next;
 }
@@ -632,6 +633,7 @@ export function seasonEndOptions(state: GameState, playerId: string): PostSeason
       myCards: l.contributions.find((c) => c.playerId === playerId)?.cards ?? 0,
       exactThreshold: l.saved && l.total === l.threshold,
       sharedMajority: l.majority.length > 1 && l.majority.includes(playerId),
+      hasMajority: l.majority.includes(playerId),
     })),
     lastCardTemplateId: result.lastCards.find((c) => c.playerId === playerId)?.templateId ?? null,
     city: p.city,

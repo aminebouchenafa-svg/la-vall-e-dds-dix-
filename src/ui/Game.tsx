@@ -22,7 +22,7 @@ import {
   TURNS_PER_SEASON,
   useSeasonEndPower,
 } from '../game/engine';
-import { availableActionPowers, type ActionOutcome } from '../game/powers';
+import { availableActionPowers, ownReinforcements, type ActionOutcome } from '../game/powers';
 import type { ActionType, Choice, GameState, Player, RevealEntry } from '../game/types';
 import { CharacterCardView, LieuCardView, SeasonCardView } from './cards';
 import { EclatIcon, LieuIcon, PassArrow, PrestigeIcon, ShieldIcon } from './icons';
@@ -354,6 +354,7 @@ function ActionModal({ state, playerId, cardUid, initial, canAct, onChoose, onCl
   const [lieu, setLieu] = useState<LieuId | undefined>(initial?.lieu);
   const [usePower, setUsePower] = useState(!!initial?.usePower);
   const [useTalent, setUseTalent] = useState(!!initial?.useTalent);
+  const [targetUid, setTargetUid] = useState<string | undefined>(initial?.targetUid);
   const ctx = actorCtx(state, playerId);
 
   const pick = (a: ActionType, l?: LieuId) => {
@@ -370,9 +371,11 @@ function ActionModal({ state, playerId, cardUid, initial, canAct, onChoose, onCl
   const build = basic({ cardUid, action: 'batir' });
   const canBuild = legalAny({ cardUid, action: 'batir' });
 
-  const choice: Choice | null = action && (action !== 'proteger' || lieu) ? { cardUid, action, lieu, usePower, useTalent } : null;
+  const choice: Choice | null = action && (action !== 'proteger' || lieu) ? { cardUid, action, lieu, usePower, useTalent, targetUid } : null;
   const outcome = choice ? previewChoice(state, playerId, choice) : null;
-  const powers = action ? availableActionPowers(ctx, tpl, action, lieu) : {};
+  const powers = action ? availableActionPowers(ctx, tpl, action, lieu, targetUid) : {};
+  const boostTargets = powers.personnage?.boost ? ownReinforcements(ctx) : [];
+  const boostUid = powers.personnage?.boost?.uid;
 
   return (
     <Modal onClose={onClose} className="action-modal">
@@ -417,6 +420,16 @@ function ActionModal({ state, playerId, cardUid, initial, canAct, onChoose, onCl
                       <input type="checkbox" checked={usePower} onChange={(e) => setUsePower(e.target.checked)} />
                       Utiliser <b>{powers.personnage.name}</b> : {powers.personnage.summary}
                     </label>
+                  )}
+                  {usePower && boostTargets.length > 1 && (
+                    <div className="target-pick">
+                      <span>Carte renforcée :</span>
+                      {boostTargets.map((t) => (
+                        <button key={t.uid} className={`btn small ${t.uid === boostUid ? 'primary' : ''}`} onClick={() => setTargetUid(t.uid)}>
+                          {getSeasonCard(state.lieux.flatMap((l) => l.reinforcements).find((r) => r.uid === t.uid)!.templateId).name} ({LIEU_SHORT[t.lieu]}, {t.total}/{ctx.threshold})
+                        </button>
+                      ))}
+                    </div>
                   )}
                   {powers.talent && (
                     <label className={`toggle ${useTalent ? 'on' : ''}`}>
