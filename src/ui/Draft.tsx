@@ -5,7 +5,7 @@ import type { GameState } from '../game/types';
 import { CharacterCardView } from './cards';
 import { Modal } from './Modal';
 
-export function Draft({ state, onPick, onBotPick }: { state: GameState; onPick: (characterId: string) => void; onBotPick: () => void }) {
+export function Draft({ state, onPick, onBotPick, onRules }: { state: GameState; onPick: (characterId: string) => void; onBotPick: () => void; onRules: () => void }) {
   const drafter = currentDrafter(state);
   const humanTurn = drafter ? getPlayer(state, drafter).isHuman : false;
   const taken = takenFamilies(state);
@@ -25,7 +25,7 @@ export function Draft({ state, onPick, onBotPick }: { state: GameState; onPick: 
     <div className="screen draft-screen">
       <header className="draft-header">
         <div>
-          <h1>Choix des personnages</h1>
+          <h1>Choix des personnages <button className="btn small ghost" onClick={onRules}>Règles</button></h1>
           <p className="muted">
             L’ordre de choix a été tiré au sort. Une seule famille par joueur.{' '}
             {state.mode === 'pouvoirs' ? 'Mode avec pouvoirs : seuls les personnages dont les cartes sont complètes sont proposés.' : 'Mode découverte : sans pouvoirs.'}

@@ -52,6 +52,7 @@ export default function App() {
         <Draft
           state={state}
           onBotPick={onBotPick}
+          onRules={() => openRules('game')}
           onPick={(id) => setState(settleBots(chooseCharacter(state, state.draftOrder[state.draftIndex], id)))}
         />
       );

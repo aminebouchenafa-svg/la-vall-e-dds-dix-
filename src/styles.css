@@ -350,6 +350,7 @@ button.card { cursor: pointer; }
 
 /* ---------------------------------------------------------------- Choix des personnages */
 .draft-screen { overflow: auto; padding: 1rem 1.4rem; gap: .8rem; height: 100dvh; display: flex; }
+.draft-header h1 { display: flex; align-items: center; gap: 1rem; }
 .draft-header { display: flex; gap: 1.5rem; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 .draft-order { list-style: none; margin: 0; padding: 0; display: flex; gap: .5rem; }
 .draft-order li {
@@ -395,3 +396,26 @@ button.card { cursor: pointer; }
     display: flex; align-items: center; justify-content: center; font-size: 1.4rem; text-align: center; padding: 2rem;
   }
 }
+
+/* Règles : sommaire et exemples */
+.rules-screen { display: flex; flex-direction: column; }
+.rules-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+.rules-nav { overflow: auto; padding: .8rem; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: .3rem; }
+.rules-nav-item {
+  text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: .55rem .7rem;
+  min-height: 44px; cursor: pointer; color: var(--text);
+}
+.rules-nav-item:active, .rules-nav-item:hover { border-color: var(--line); background: var(--panel); }
+.rules-layout .rules-body { max-width: 900px; margin: 0; height: 100%; }
+.rules-body section { margin-bottom: 1.6rem; scroll-margin-top: .6rem; }
+.rules-example {
+  margin: .7rem 0; padding: .6rem .9rem; border-left: 4px solid var(--gold); border-radius: 8px;
+  background: rgba(232, 178, 58, .08);
+}
+.rules-example-title { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--gold2); margin-bottom: .2rem; }
+.rules-family { border-left: 4px solid var(--family); padding: .3rem 0 .3rem .9rem; margin: .9rem 0; }
+.rules-family dl { margin: .3rem 0; }
+.rules-family dt { font-weight: 700; margin-top: .4rem; }
+.rules-family dd { margin: 0 0 0 .9rem; color: #ddd3e6; }
+.rules-talent { color: #e3d6fb; }
+.nowrap { white-space: nowrap; margin-right: .4rem; }

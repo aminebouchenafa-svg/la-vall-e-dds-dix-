@@ -72,3 +72,4 @@ affiche les vraies données de jeu. Aucune modification du moteur n’est néces
   classement final (choix du personnage, 12 tours alternant Bâtir / Protéger / Échanger, révélations, fins de saison),
   aucune erreur dans la console ; rechargement de la page au 7e tour puis « Reprendre » ; cartes Saison et Lieu
   affichées en version provisoire car leurs images manquent encore.
+- Navigateur : page Règles ouverte depuis l’accueil et depuis le choix des personnages (retour au choix), navigation par le sommaire, aucune erreur.
