@@ -16,6 +16,15 @@ par `npm run dev` (par exemple `http://192.168.1.20:5173`), puis *Partager › S
 
 Autres commandes : `npm test` (tests), `npm run build` (version de production dans `dist/`), `npm run preview`.
 
+## Jouer en ligne (GitHub Pages)
+
+Le dossier `docs/` contient la version publiable du jeu. Pour l’activer (une seule fois) : sur GitHub, *Settings ›
+Pages › Build and deployment › Source : Deploy from a branch*, branche `claude/nifty-curie-zbewcd`, dossier `/docs`,
+puis *Save*. Après une à deux minutes, le jeu est disponible à l’adresse
+**https://aminebouchenafa-svg.github.io/la-vall-e-dds-dix-/**.
+
+Après une modification du jeu, régénérez ce dossier avec `npm run build:pages`, puis commitez `docs/`.
+
 ## Organisation du code
 
 | Dossier | Rôle |
