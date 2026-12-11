@@ -122,7 +122,7 @@ export function CharacterCardView({ character, size = 'hand', onClick, selected,
   );
   const Tag = onClick ? 'button' : 'div';
   return (
-    <Tag className={`card card-${size} char ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}`} onClick={disabled ? undefined : onClick} disabled={disabled} aria-label={character.name}>
+    <Tag className={`card card-${size} char ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}`} onClick={onClick} aria-label={character.name} aria-disabled={disabled || undefined}>
       <Illustrated src={character.image} alt={character.name} fallback={placeholder} />
     </Tag>
   );

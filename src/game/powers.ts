@@ -26,7 +26,11 @@ export interface ActorCtx {
   city: Building[];
   hand: CardInstance[];
   /** Renforts posés avant les révélations du tour. */
-  lieux: { id: LieuId; reinforcements: { ownerId: string }[] }[];
+  lieux: { id: LieuId; reinforcements: { ownerId: string; uid?: string; protection?: number }[] }[];
+  /** Action du joueur au tour précédent de cette saison (null au premier tour). */
+  previousAction?: ActionType | null;
+  /** Seuil de protection (nombre de joueurs + 1), pour le choix automatique de cible de Barka. */
+  threshold?: number;
 }
 
 export interface ActionEffect {
@@ -45,6 +49,10 @@ export interface ActionEffect {
   exchangeEclats?: number;
   /** La carte engagée prend le symbole du lieu choisi (protection de base 2). */
   matchSymbol?: boolean;
+  /** Le prix final payé doit atteindre ce minimum pour que l'effet soit valable (Grum). */
+  minPrice?: number;
+  /** Protections ajoutées à une carte déjà engagée (Barka). */
+  boost?: { uid: string; amount: number };
 }
 
 type EffectBody = Omit<ActionEffect, 'source' | 'name'>;
@@ -52,11 +60,27 @@ type EffectBody = Omit<ActionEffect, 'source' | 'name'>;
 interface ActionPowerDef {
   trigger: ActionType;
   eligible: (ctx: ActorCtx, tpl: SeasonCardTemplate, lieu?: LieuId) => boolean;
-  effect: (ctx: ActorCtx, tpl: SeasonCardTemplate, lieu?: LieuId) => EffectBody;
+  effect: (ctx: ActorCtx, tpl: SeasonCardTemplate, lieu?: LieuId, targetUid?: string) => EffectBody;
 }
 
 const sym = (b: { templateId: string }) => getSeasonCard(b.templateId).symbol;
 const countCity = (ctx: ActorCtx, symbol: LieuId) => ctx.city.filter((b) => sym(b) === symbol).length;
+/** Mes cartes déjà engagées, avec le lieu et le total actuel de ce lieu. */
+export function ownReinforcements(ctx: ActorCtx): { uid: string; lieu: LieuId; total: number }[] {
+  return ctx.lieux.flatMap((l) => {
+    const total = l.reinforcements.reduce((s, r) => s + (r.protection ?? 0), 0);
+    return l.reinforcements.filter((r) => r.ownerId === ctx.playerId && r.uid).map((r) => ({ uid: r.uid!, lieu: l.id, total }));
+  });
+}
+
+/** Cible par défaut de Barka : le lieu que +2 fait atteindre le seuil, sinon le plus proche du seuil. */
+export function defaultBoostTarget(ctx: ActorCtx): string | undefined {
+  const t = ctx.threshold ?? 4;
+  const mine = ownReinforcements(ctx);
+  const score = (m: { total: number }) => (m.total < t && m.total + 2 >= t ? 100 : 0) + (m.total < t ? m.total : -m.total);
+  return [...mine].sort((a, b) => score(b) - score(a))[0]?.uid;
+}
+
 const engagedThisSeason = (ctx: ActorCtx) => ctx.lieux.some((l) => l.reinforcements.some((r) => r.ownerId === ctx.playerId));
 
 /** Pouvoirs déclenchés par une action, indexés par identifiant de personnage. */
@@ -177,6 +201,37 @@ const CHARACTER_ACTION_POWERS: Record<string, ActionPowerDef> = {
       return { eclats: n, summary: `+${n} éclat${n > 1 ? 's' : ''} (bâtiments du même symbole)` };
     },
   },
+  // Revenants de Terre-Cendre
+  brann: {
+    trigger: 'batir',
+    eligible: (c, tpl) => tpl.symbol === 'ruines' && c.previousAction === 'echanger',
+    effect: () => ({ eclats: 2, summary: '+2 éclats (échange au tour précédent)' }),
+  },
+  dalia: {
+    trigger: 'proteger',
+    eligible: (c, _t, lieu) => lieu === 'ruines' && countCity(c, 'ruines') === 0,
+    effect: () => ({ prestige: 2, summary: '+2 prestige (aucun bâtiment des Ruines)' }),
+  },
+  // Tailleurs de Roc
+  grum: {
+    trigger: 'batir',
+    eligible: (c, tpl) => buildCost(c, tpl, c.season).price >= 4,
+    effect: () => ({ prestige: 3, minPrice: 4, summary: '+3 prestige (au moins 4 éclats payés)' }),
+  },
+  marn: {
+    trigger: 'proteger',
+    eligible: (_c, tpl) => tpl.cost >= 4,
+    effect: () => ({ protection: 1, prestige: 1, summary: '+1 protection et +1 prestige (coût imprimé 4+)' }),
+  },
+  barka: {
+    trigger: 'batir',
+    eligible: (c) => ownReinforcements(c).length > 0,
+    effect: (c, _t, _l, targetUid) => {
+      const uid = targetUid && ownReinforcements(c).some((r) => r.uid === targetUid) ? targetUid : defaultBoostTarget(c)!;
+      const lieu = ownReinforcements(c).find((r) => r.uid === uid)!.lieu;
+      return { priceExtra: 1, boost: { uid, amount: 2 }, summary: `paie 1 éclat, +2 protections à votre carte engagée (${LIEU_SHORT[lieu]})` };
+    },
+  },
   sylv: {
     trigger: 'echanger',
     eligible: (_c, tpl) => tpl.symbol === 'foret',
@@ -211,6 +266,19 @@ const FAMILY_ACTION_TALENTS: Record<string, ActionPowerDef> = {
     eligible: (_c, tpl) => tpl.symbol === 'foret',
     effect: () => ({ prestige: 2, summary: '+2 prestige (bâtiment de la Forêt)' }),
   },
+  'terre-cendre': {
+    trigger: 'echanger',
+    eligible: () => true,
+    effect: (_c, tpl) => {
+      const n = Math.max(1, tpl.income);
+      return { prestige: n, summary: `+${n} prestige (revenu imprimé, minimum 1)` };
+    },
+  },
+  tailleurs: {
+    trigger: 'batir',
+    eligible: (_c, tpl) => tpl.cost >= 4,
+    effect: () => ({ priceReduction: 2, summary: '−2 éclats (coût imprimé 4+)' }),
+  },
   'lune-rousse': {
     trigger: 'proteger',
     eligible: (c) => !engagedThisSeason(c),
@@ -226,13 +294,14 @@ export function availableActionPowers(
   tpl: SeasonCardTemplate,
   action: ActionType,
   lieu?: LieuId,
+  targetUid?: string,
 ): Partial<Record<PowerSource, ActionEffect>> {
   const out: Partial<Record<PowerSource, ActionEffect>> = {};
   if (ctx.mode !== 'pouvoirs' || !ctx.characterId) return out;
   const character = getCharacter(ctx.characterId);
   const own = CHARACTER_ACTION_POWERS[character.id];
   if (!ctx.powers.personnageUsed && own && own.trigger === action && own.eligible(ctx, tpl, lieu)) {
-    out.personnage = { source: 'personnage', name: powerName(character.id), ...own.effect(ctx, tpl, lieu) };
+    out.personnage = { source: 'personnage', name: powerName(character.id), ...own.effect(ctx, tpl, lieu, targetUid) };
   }
   const talent = FAMILY_ACTION_TALENTS[character.familyId];
   if (!ctx.powers.talentUsed && talent && talent.trigger === action && talent.eligible(ctx, tpl, lieu)) {
@@ -266,7 +335,7 @@ export function previewAction(ctx: ActorCtx, choice: Choice): ActionOutcome {
   const card = ctx.hand.find((c) => c.uid === choice.cardUid);
   if (!card) throw new Error('Cette carte n’est pas dans la main du joueur.');
   const template = getSeasonCard(card.templateId);
-  const available = availableActionPowers(ctx, template, choice.action, choice.lieu);
+  const available = availableActionPowers(ctx, template, choice.action, choice.lieu, choice.targetUid);
   const effects: ActionEffect[] = [];
   let reason: string | undefined;
   for (const [flag, source] of [[choice.usePower, 'personnage'], [choice.useTalent, 'talent']] as const) {
@@ -281,6 +350,8 @@ export function previewAction(ctx: ActorCtx, choice: Choice): ActionOutcome {
   if (choice.action === 'batir') {
     const cost = buildCost(ctx, template, ctx.season, sum('priceReduction'), sum('priceExtra'));
     const ok = ctx.eclats >= cost.price;
+    const min = Math.max(0, ...effects.map((e) => e.minPrice ?? 0));
+    if (!reason && cost.price < min) reason = `Ce pouvoir exige de payer au moins ${min} éclats (prix réel : ${cost.price}).`;
     return {
       ...base,
       legal: ok && !reason,
@@ -386,6 +457,13 @@ export function postSeasonOptions(mode: GameMode, characterId: string | null, po
  * Pouvoirs automatiques AVANT le versement des éclats de saison (toujours favorables).
  * Orion : si sa réserve est à 0, +3 éclats.
  */
+/** Torg, au début des Brumes : 1 prestige par bâtiment de coût imprimé 3+, jusqu'à 3 (automatique). */
+export function seasonStartPrestige(mode: GameMode, characterId: string | null, powers: PowerUsage, season: SeasonIndex, city: Building[]): { prestige: number; label: string } | null {
+  if (mode !== 'pouvoirs' || characterId !== 'torg' || powers.personnageUsed || season !== 1) return null;
+  const n = Math.min(3, city.filter((b) => getSeasonCard(b.templateId).cost >= 3).length);
+  return n ? { prestige: n, label: `Veine des Brumes : +${n} prestige (bâtiments de coût 3+)` } : null;
+}
+
 export function seasonStartPower(mode: GameMode, characterId: string | null, powers: PowerUsage, eclats: number): { eclats: number; label: string } | null {
   if (mode !== 'pouvoirs' || characterId !== 'orion' || powers.personnageUsed || eclats !== 0) return null;
   return { eclats: 3, label: 'Prévision céleste : réserve vide, +3 éclats avant le versement' };

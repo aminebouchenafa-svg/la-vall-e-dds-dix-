@@ -65,6 +65,8 @@ export interface Player {
   /** Lieux distincts que le joueur a contribué à sauver. */
   savedLieux: LieuId[];
   powers: PowerUsage;
+  /** Action du joueur au tour précédent de la saison en cours (Brann). */
+  lastAction?: { season: SeasonIndex; turn: number; action: ActionType } | null;
 }
 
 export interface Choice {
@@ -76,6 +78,8 @@ export interface Choice {
   usePower?: boolean;
   /** Utiliser le talent de famille pour cette action (mode avec pouvoirs). */
   useTalent?: boolean;
+  /** Barka : carte déjà engagée qui reçoit les 2 protections (choisie automatiquement si absente). */
+  targetUid?: string;
 }
 
 export interface ActiveLieu {

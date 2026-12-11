@@ -55,8 +55,12 @@ export const FAMILIES: Family[] = [
       'Seul moment possible et toujours favorable : appliqué automatiquement.',
     ]),
   },
-  { id: 'terre-cendre', name: 'Revenants de Terre-Cendre', kind: 'Morts-vivants', color: '#5a4a3e', talent: pending() },
-  { id: 'tailleurs', name: 'Tailleurs de Roc', kind: 'Orcs', color: '#8a6a2e', talent: pending() },
+  { id: 'terre-cendre', name: 'Revenants de Terre-Cendre', kind: 'Morts-vivants', color: '#5a4a3e',
+    talent: card('Talent de famille', 'Quand tu échanges une carte, gagne aussi autant de prestige que son revenu imprimé, au minimum 1.'),
+  },
+  { id: 'tailleurs', name: 'Tailleurs de Roc', kind: 'Orcs', color: '#8a6a2e',
+    talent: card('Talent de famille', 'Quand tu bâtis un bâtiment de coût imprimé 4 ou plus, paie 2 éclats de moins.'),
+  },
 ];
 
 const ROSTER: Record<string, string[]> = {
@@ -123,12 +127,29 @@ const POWERS: Record<string, PowerText> = {
   Serein: card('Vigile partagée', 'Si tu partages la majorité sur un lieu sauvé, gagne 2 prestige.'),
   Lume: card('Inventaire des ombres', 'Quand tu échanges une carte, gagne 1 éclat par bâtiment du même symbole dans ta cité, jusqu’à 3.'),
   Murmure: card('Écho des Ruines', 'Avant de résoudre la menace aux Ruines, gagne 1 éclat par carte que tes rivaux y ont engagée, jusqu’à 3.'),
+  // Revenants de Terre-Cendre (carte de Sépia non reçue)
+  Brann: card('Mosaïque rapiécée', 'Quand tu bâtis dans les Ruines, gagne 2 éclats si tu as échangé une carte au tour précédent.', [
+    'Interprétation : « tour précédent » = tour juste avant, dans la même saison (impossible au premier tour d’une saison). À confirmer.',
+  ]),
+  Dalia: card('Jardin de cendre', 'Quand tu engages une carte aux Ruines, gagne 2 prestige si tu n’as encore bâti aucun bâtiment des Ruines.'),
+  Nox: card('Seconde fouille', 'Après ton dernier tour d’une saison, si ta carte restante coûte 4 ou plus, tu peux l’échanger au lieu de l’écarter.', [
+    'L’échange a lieu avant la résolution des menaces (+2 éclats ; le talent de famille peut s’y ajouter).',
+  ]),
+  // Tailleurs de Roc
+  Grum: card('Ouvrage monumental', 'Si tu paies au moins 4 éclats pour bâtir un bâtiment, gagne 3 prestige.', [
+    'Le prix réellement payé (après chaînage et réductions) doit être d’au moins 4.',
+  ]),
+  Marn: card('Pierre de barrage', 'Quand tu engages une carte de coût imprimé 4 ou plus, ajoute 1 protection et gagne 1 prestige.'),
+  Torg: card('Veine des Brumes', 'Au début des Brumes, gagne 1 prestige par bâtiment de coût imprimé 3 ou plus dans ta cité, jusqu’à 3.', [
+    'Seul moment possible et toujours favorable : appliqué automatiquement.',
+  ]),
+  Barka: card('Rivet de renfort', 'Quand tu bâtis un bâtiment, tu peux payer 1 éclat pour ajouter 2 protections à une de tes cartes déjà engagées.', [
+    'L’éclat payé s’ajoute au prix de la construction.',
+  ]),
   Tessa: card('Feu de meute', 'En fin de saison, gagne 2 prestige si tu as construit un bâtiment de la Forêt et engagé une carte en Forêt cette saison.'),
 };
 
-const NOTES: Record<string, string[]> = {
-  Nox: ['Peut échanger sa dernière carte de main avant la résolution des menaces.'],
-};
+const NOTES: Record<string, string[]> = {};
 
 /** Supprime accents et espaces pour obtenir un identifiant de fichier stable. */
 export function slugify(s: string): string {

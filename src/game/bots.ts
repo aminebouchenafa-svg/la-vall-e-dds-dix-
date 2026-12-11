@@ -15,7 +15,7 @@ export interface BotView extends ActorCtx {
   playerCount: number;
   threshold: number;
   /** Renforts déjà posés (publics), avant les révélations du tour. */
-  lieux: { id: LieuId; reinforcements: { ownerId: string; protection: number }[] }[];
+  lieux: { id: LieuId; reinforcements: { uid?: string; ownerId: string; protection: number }[] }[];
   opponents: { id: string; eclats: number; city: Building[]; handSize: number }[];
   /** Renforts annoncés par les autres ce tour (visibles seulement avec Dernière course). */
   announced?: { lieu: LieuId; ownerId: string; protection: number }[];
@@ -83,6 +83,12 @@ function valueOf(view: BotView, o: ActionOutcome, cardUid: string): number {
   const ev = eclatValue(view);
   const tpl = o.template;
   let v = o.prestige - o.effects.length * holdValue(view) + planningBonus(view, o);
+  for (const e of o.effects) {
+    if (!e.boost) continue;
+    // Barka : gain de lieu dû aux 2 protections ajoutées à une carte déjà engagée.
+    const lieu = view.lieux.find((l) => l.reinforcements.some((r) => r.uid === e.boost!.uid))!;
+    v += protectValue(view, lieu.id, e.boost.amount) - protectValue(view, lieu.id, 0);
+  }
   if (o.action === 'batir') {
     const ownsSymbol = view.city.some((b) => getSeasonCard(b.templateId).symbol === tpl.symbol);
     const chainFuture = !ownsSymbol && view.season < 2 ? 0.6 * (2 - view.season) : 0;
@@ -184,7 +190,7 @@ export function decidePreThreatPower(
   view: Parameters<typeof decideVesper>[0],
   options: { id: string; kind: string; uid?: string; from?: LieuId; to?: LieuId; after?: number }[],
 ): string | null {
-  const simple = options.find((o) => o.kind === 'mora' || o.kind === 'murmure');
+  const simple = options.find((o) => o.id === 'nox+talent') ?? options.find((o) => o.kind === 'mora' || o.kind === 'murmure' || o.kind === 'nox');
   if (simple) return simple.id;
   const moves = options.filter((o) => o.kind === 'vesper').map((o) => ({ uid: o.uid!, from: o.from!, to: o.to!, after: o.after! }));
   const uid = decideVesper(view, moves);

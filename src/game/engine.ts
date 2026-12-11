@@ -3,7 +3,7 @@
  * Toutes les fonctions sont pures : elles renvoient un nouvel état sans modifier l'ancien.
  * Deux modes : « découverte » (règles de base) et « pouvoirs » (personnages et talents).
  */
-import { CHARACTERS, getCharacter, isPlayableWithPowers } from '../catalog/characters';
+import { CHARACTERS, getCharacter, getFamily, isPlayableWithPowers } from '../catalog/characters';
 import { SEASONS, LIEU_SHORT } from '../catalog/lieux';
 import { SEASON_CARDS, getSeasonCard } from '../catalog/seasonCards';
 import type { LieuId, SeasonIndex } from '../catalog/types';
@@ -13,6 +13,7 @@ import {
   postSeasonOptions,
   previewAction,
   seasonStartPower,
+  seasonStartPrestige,
   seasonStartTalent,
   type ActionOutcome,
   type ActorCtx,
@@ -179,6 +180,16 @@ function beginSeason(state: GameState, season: SeasonIndex): GameState {
     }
   }
   for (const p of state.players) p.eclats += SEASON_INCOME;
+  // Torg, au début des Brumes : prestige selon les bâtiments déjà construits.
+  for (const p of resolutionOrder(state)) {
+    const gain = seasonStartPrestige(state.mode, p.characterId, p.powers, season, p.city);
+    if (gain) {
+      p.prestigeLog.push({ season, source: 'pouvoir', amount: gain.prestige, label: getCharacter(p.characterId!).power.name ?? '' });
+      p.powers.personnageUsed = true;
+      state.notices.push(`${p.name} — ${gain.label}.`);
+      state.log.push(`${p.name} — ${gain.label}.`);
+    }
+  }
   // Pouvoirs « après le versement » (talent des Névarns au Grand Gel).
   for (const p of resolutionOrder(state)) {
     const talent = seasonStartTalent(state.mode, p.characterId, p.powers, season);
@@ -222,6 +233,8 @@ export function actorCtx(state: GameState, playerId: string): ActorCtx {
     city: p.city,
     hand: p.hand,
     lieux: state.lieux,
+    previousAction: p.lastAction && p.lastAction.season === state.season && p.lastAction.turn === state.turn - 1 ? p.lastAction.action : null,
+    threshold: threshold(state.players.length),
   };
 }
 
@@ -348,7 +361,16 @@ export function resolveTurn(state: GameState): GameState {
       next.discard.push({ ...card, playerId: player.id, reason: 'echange', season: next.season });
       entry.gain = o.eclatsDelta;
     }
+    player.lastAction = { season: next.season, turn: next.turn, action: choice.action };
     for (const e of o.effects) {
+      if (e.boost) {
+        // Barka : +2 protections à une carte engagée avant ce tour (bonus conservé si Vesper la déplace).
+        const r = next.lieux.flatMap((l) => l.reinforcements).find((x) => x.uid === e.boost!.uid);
+        if (r) {
+          r.bonus += e.boost.amount;
+          r.protection += e.boost.amount;
+        }
+      }
       if (e.source === 'personnage') player.powers.personnageUsed = true;
       else player.powers.talentUsed = true;
     }
@@ -427,7 +449,7 @@ function discardLastCards(state: GameState): GameState {
 
 export interface PreThreatOption {
   id: string;
-  kind: 'vesper' | 'mora' | 'murmure';
+  kind: 'vesper' | 'mora' | 'murmure' | 'nox';
   name: string;
   summary: string;
   /** Vesper : carte déplacée. */
@@ -440,6 +462,9 @@ export interface PreThreatOption {
   /** Mora : cartes renforcées. Murmure : éclats gagnés. */
   uids?: string[];
   eclats?: number;
+  /** Nox : prestige du talent de Terre-Cendre utilisé avec l'échange. */
+  prestige?: number;
+  useTalent?: boolean;
 }
 
 /** Pouvoirs utilisables par ce joueur avant la résolution des menaces. */
@@ -466,6 +491,20 @@ export function preThreatOptions(state: GameState, playerId: string): PreThreatO
     if (mine.length) {
       const uids = mine.slice(0, 2).map((r) => r.uid);
       out.push({ id: 'mora', kind: 'mora', name, uids, summary: `+1 protection à ${uids.length} carte${uids.length > 1 ? 's' : ''} en Forêt` });
+    }
+  }
+  if (p.characterId === 'nox') {
+    const last = state.seasonResults[state.seasonResults.length - 1]?.lastCards.find((c) => c.playerId === playerId);
+    const tpl = last && getSeasonCard(last.templateId);
+    if (tpl && tpl.cost >= 4) {
+      out.push({ id: 'nox', kind: 'nox', name, templateId: tpl.id, eclats: EXCHANGE_GAIN, summary: `échange ${tpl.name} au lieu de l’écarter : +${EXCHANGE_GAIN} éclats` });
+      if (!p.powers.talentUsed) {
+        const n = Math.max(1, tpl.income);
+        out.push({
+          id: 'nox+talent', kind: 'nox', name, templateId: tpl.id, eclats: EXCHANGE_GAIN, prestige: n, useTalent: true,
+          summary: `échange ${tpl.name} : +${EXCHANGE_GAIN} éclats, et talent de famille : +${n} prestige`,
+        });
+      }
     }
   }
   if (p.characterId === 'murmure') {
@@ -513,6 +552,14 @@ export function decidePreThreat(state: GameState, playerId: string, optionId: st
           r.bonus += 1;
           r.protection += 1;
         }
+      }
+    } else if (opt.kind === 'nox') {
+      player.eclats += opt.eclats!;
+      const d = [...next.discard].reverse().find((c) => c.playerId === playerId && c.reason === 'derniere-carte' && c.season === next.season);
+      if (d) d.reason = 'echange';
+      if (opt.useTalent) {
+        player.powers.talentUsed = true;
+        player.prestigeLog.push({ season: next.season, source: 'pouvoir', amount: opt.prestige!, label: getFamily(getCharacter(player.characterId!).familyId).talent.name ?? 'Talent de famille' });
       }
     } else {
       player.eclats += opt.eclats!;

@@ -34,7 +34,8 @@ export function botView(state: GameState, playerId: string): BotView {
     threshold: threshold(state.players.length),
     lieux: state.lieux.map((l) => ({
       id: l.id,
-      reinforcements: l.reinforcements.map((r) => ({ ownerId: r.ownerId, protection: r.protection })),
+      // Les renforts sont posés face visible : identifiant, propriétaire et protection sont publics.
+      reinforcements: l.reinforcements.map((r) => ({ uid: r.uid, ownerId: r.ownerId, protection: r.protection })),
     })),
     opponents: state.players
       .filter((p) => p.id !== playerId)

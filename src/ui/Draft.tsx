@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CHARACTERS, FAMILIES, getCharacter, getFamily } from '../catalog/characters';
-import { currentDrafter, getPlayer, takenFamilies } from '../game/engine';
+import { availableCharacters, currentDrafter, getPlayer, takenFamilies } from '../game/engine';
 import type { GameState } from '../game/types';
 import { CharacterCardView } from './cards';
 import { Modal } from './Modal';
@@ -9,6 +9,7 @@ export function Draft({ state, onPick, onBotPick }: { state: GameState; onPick: 
   const drafter = currentDrafter(state);
   const humanTurn = drafter ? getPlayer(state, drafter).isHuman : false;
   const taken = takenFamilies(state);
+  const available = new Set(availableCharacters(state).map((c) => c.id));
   const [zoom, setZoom] = useState<string | null>(null);
 
   // Les bots choisissent l'un après l'autre, avec une courte pause pour qu'on voie leurs choix.
@@ -25,7 +26,10 @@ export function Draft({ state, onPick, onBotPick }: { state: GameState; onPick: 
       <header className="draft-header">
         <div>
           <h1>Choix des personnages</h1>
-          <p className="muted">L’ordre de choix a été tiré au sort. Une seule famille par joueur.</p>
+          <p className="muted">
+            L’ordre de choix a été tiré au sort. Une seule famille par joueur.{' '}
+            {state.mode === 'pouvoirs' ? 'Mode avec pouvoirs : seuls les personnages dont les cartes sont complètes sont proposés.' : 'Mode découverte : sans pouvoirs.'}
+          </p>
         </div>
         <ol className="draft-order">
           {state.draftOrder.map((id, i) => {
@@ -52,7 +56,7 @@ export function Draft({ state, onPick, onBotPick }: { state: GameState; onPick: 
               <h3>{f.name}<small>{f.kind}{isTaken ? ' · prise' : ''}</small></h3>
               <div className="family-chars">
                 {CHARACTERS.filter((c) => c.familyId === f.id).map((c) => (
-                  <CharacterCardView key={c.id} character={c} size="mini" disabled={isTaken} onClick={() => setZoom(c.id)} />
+                  <CharacterCardView key={c.id} character={c} size="mini" disabled={!available.has(c.id)} onClick={() => setZoom(c.id)} />
                 ))}
               </div>
             </section>
@@ -66,21 +70,22 @@ export function Draft({ state, onPick, onBotPick }: { state: GameState; onPick: 
             <div className="zoom-info">
               <h2>{zoomed.name}</h2>
               <p className="muted">{getFamily(zoomed.familyId).name} · {getFamily(zoomed.familyId).kind}</p>
-              <h4>Pouvoir</h4>
-              <p>{zoomed.power.text ?? <i>Texte à recopier depuis la carte illustrée. Il n’est pas actif en mode découverte.</i>}</p>
+              <h4>{zoomed.power.name ?? 'Pouvoir'}</h4>
+              <p>{zoomed.power.text ?? <i>Carte pas encore fournie : pouvoir à recopier.</i>}</p>
               <h4>Talent de famille</h4>
-              <p>{getFamily(zoomed.familyId).talent.text ?? <i>Texte à recopier depuis la carte illustrée. Il n’est pas actif en mode découverte.</i>}</p>
+              <p>{getFamily(zoomed.familyId).talent.text ?? <i>Carte pas encore fournie : talent à recopier.</i>}</p>
+              {state.mode !== 'pouvoirs' && <p className="muted small">Mode découverte : pouvoir et talent inactifs.</p>}
               <div className="zoom-actions">
                 <button className="btn" onClick={() => setZoom(null)}>Retour</button>
                 <button
                   className="btn primary"
-                  disabled={!humanTurn || taken.has(zoomed.familyId)}
+                  disabled={!humanTurn || !available.has(zoomed.id)}
                   onClick={() => {
                     onPick(zoomed.id);
                     setZoom(null);
                   }}
                 >
-                  {humanTurn ? `Choisir ${zoomed.name}` : 'Patientez, ce n’est pas votre tour'}
+                  {!humanTurn ? 'Patientez, ce n’est pas votre tour' : available.has(zoomed.id) ? `Choisir ${zoomed.name}` : taken.has(zoomed.familyId) ? 'Famille déjà prise' : 'Pas encore jouable avec pouvoirs'}
                 </button>
               </div>
             </div>

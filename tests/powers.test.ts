@@ -68,12 +68,12 @@ function atSeason(s: GameState, season: SeasonIndex, lieux: [LieuId, LieuId]) {
 describe('mode avec pouvoirs : choix des personnages', () => {
   it('ne propose que les personnages dont pouvoir et talent sont complets', () => {
     const playable = CHARACTERS.filter(isPlayableWithPowers);
-    // Huit familles reçues ; Revenants de Terre-Cendre et Tailleurs de Roc restent à fournir.
-    expect(playable).toHaveLength(32);
-    expect(new Set(CHARACTERS.filter((c) => !isPlayableWithPowers(c)).map((c) => c.familyId))).toEqual(new Set(['terre-cendre', 'tailleurs']));
+    // 39 cartes reçues : seule Sépia reste à fournir.
+    expect(playable).toHaveLength(39);
+    expect(CHARACTERS.filter((c) => !isPlayableWithPowers(c)).map((c) => c.id)).toEqual(['sepia']);
     const s = createGame(PLAYERS, 1, 'pouvoirs');
-    expect(availableCharacters(s)).toHaveLength(32);
-    expect(() => chooseCharacter(s, currentDrafter(s)!, 'nox')).toThrow(/pas encore jouable/);
+    expect(availableCharacters(s)).toHaveLength(39);
+    expect(() => chooseCharacter(s, currentDrafter(s)!, 'sepia')).toThrow(/pas encore jouable/);
   });
 
   it('en mode découverte, aucun pouvoir ne peut être utilisé', () => {
