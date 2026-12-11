@@ -37,6 +37,11 @@ Les images vont dans `public/cartes/`. La liste complète des noms attendus est 
 - `public/cartes/saisons/<identifiant>.webp` — 15 cartes Saison, **à fournir** (ex. `degel-pont-des-trois-arches.webp`)
 - `public/cartes/lieux/<lieu>.webp` — 5 cartes Lieu, **à fournir** (`gue`, `berges`, `foret`, `ruines`, `col`)
 
+**Fond de l’application :** par défaut, une illustration originale de la vallée (`public/fond/vallee.svg`, générée par
+`scripts/fond-vallee.py` : lune, cols enneigés, ruines, forteresse, forêt, rivière et pont à trois arches, dix lumières pour
+les dix familles). Pour mettre votre propre image, déposez `public/fond/fond.webp` (ou `.jpg` / `.png`, idéalement au format
+paysage, 2048 × 1536 px ou plus) : elle remplace automatiquement l’illustration par défaut.
+
 Formats acceptés : `.webp`, `.png` ou `.jpg` (essayés dans cet ordre). Tant qu’une image manque, une carte provisoire
 affiche les vraies données de jeu. Aucune modification du moteur n’est nécessaire pour ajouter les images.
 

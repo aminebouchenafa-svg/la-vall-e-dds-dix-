@@ -27,15 +27,20 @@
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
 body {
-  background:
-    radial-gradient(ellipse at 50% -10%, #3a2d4d 0%, transparent 60%),
-    radial-gradient(ellipse at 50% 120%, #1d2b2a 0%, transparent 55%),
-    var(--bg);
+  /* Illustration de la vallée en fond (remplaçable : voir README). */
+  background: var(--fond, none) center / cover no-repeat fixed, var(--bg);
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
   overscroll-behavior: none;
 }
+/* Voile sombre par écran pour garder le texte lisible sur l'illustration. */
+.screen { background: linear-gradient(rgba(14, 10, 20, var(--veil, .55)), rgba(14, 10, 20, calc(var(--veil, .55) + .15))); }
+.home-screen { --veil: .15; }
+.home-title h1 { filter: drop-shadow(0 3px 12px rgba(0, 0, 0, .7)); }
+.home-title p, .home-foot { text-shadow: 0 1px 6px #000; color: #ddd0e8; }
+.game-screen { --veil: .5; }
+.draft-screen, .rules-screen, .final-screen { --veil: .72; }
 h1, h2, h3, h4 { margin: 0 0 .4em; font-weight: 700; letter-spacing: .01em; }
 h1 { font-size: 2.4rem; }
 h2 { font-size: 1.45rem; color: var(--gold2); }
@@ -419,3 +424,7 @@ button.card { cursor: pointer; }
 .rules-family dd { margin: 0 0 0 .9rem; color: #ddd3e6; }
 .rules-talent { color: #e3d6fb; }
 .nowrap { white-space: nowrap; margin-right: .4rem; }
+
+/* Accueil : lisibilité sur l'illustration */
+.home-screen .btn:not(.primary) { background: rgba(20, 15, 28, .78); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.home-foot { background: rgba(20, 15, 28, .7); padding: .35rem .9rem; border-radius: 999px; }
