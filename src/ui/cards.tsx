@@ -128,10 +128,11 @@ export function CharacterCardView({ character, size = 'hand', onClick, selected,
   );
 }
 
-export function LieuCardView({ lieu }: { lieu: LieuId }) {
+export function LieuCardView({ lieu, onClick, size }: { lieu: LieuId; onClick?: () => void; size?: 'large' }) {
   const card = LIEUX[lieu];
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <div className="card lieu-card">
+    <Tag className={`card lieu-card ${size === 'large' ? 'card-large' : ''}`} onClick={onClick} aria-label={card.name}>
       <Illustrated
         src={card.image}
         alt={card.name}
@@ -142,6 +143,6 @@ export function LieuCardView({ lieu }: { lieu: LieuId }) {
           </div>
         }
       />
-    </div>
+    </Tag>
   );
 }

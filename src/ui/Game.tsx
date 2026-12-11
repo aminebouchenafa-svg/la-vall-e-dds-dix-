@@ -42,6 +42,8 @@ export function Game({ state, onChange, onHome, onRules, onNewGame }: Props) {
   const human = state.players.find((p) => p.isHuman)!;
   const [pending, setPending] = useState<Choice | null>(null);
   const [modalCard, setModalCard] = useState<string | null>(null);
+  const [zoomLieu, setZoomLieu] = useState<LieuId | null>(null);
+  const [zoomTemplate, setZoomTemplate] = useState<string | null>(null);
   const [viewPlayer, setViewPlayer] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
 
@@ -92,7 +94,7 @@ export function Game({ state, onChange, onHome, onRules, onNewGame }: Props) {
       <main className="board">
         <aside className="opponents">{left.map((p) => <OpponentPanel key={p.id} state={state} player={p} onOpen={() => setViewPlayer(p.id)} />)}</aside>
         <section className="lieux">
-          {state.lieux.map((l) => <LieuZone key={l.id} state={state} lieuId={l.id} />)}
+          {state.lieux.map((l) => <LieuZone key={l.id} state={state} lieuId={l.id} onZoom={() => setZoomLieu(l.id)} onCard={setZoomTemplate} />)}
         </section>
         <aside className="opponents">{right.map((p) => <OpponentPanel key={p.id} state={state} player={p} onOpen={() => setViewPlayer(p.id)} />)}</aside>
       </main>
@@ -174,6 +176,24 @@ export function Game({ state, onChange, onHome, onRules, onNewGame }: Props) {
           }}
         />
       )}
+      {zoomLieu && (
+        <Modal onClose={() => setZoomLieu(null)}>
+          <div className="zoom-layout">
+            <LieuCardView lieu={zoomLieu} size="large" />
+            <div className="zoom-info">
+              <h2>{LIEUX[zoomLieu].name}</h2>
+              <p>Protections : <b>{state.lieux.find((l) => l.id === zoomLieu)?.reinforcements.reduce((s, r) => s + r.protection, 0) ?? 0}</b> / {threshold(state.players.length)}</p>
+              <p className="muted">Une carte engagée apporte 2 protections si son symbole est {LIEU_SHORT[zoomLieu]}, 1 sinon.</p>
+              <div className="city-cards wrap">
+                {state.lieux.find((l) => l.id === zoomLieu)?.reinforcements.map((r) => (
+                  <SeasonCardView key={r.uid} template={getSeasonCard(r.templateId)} size="mini" owner={getPlayer(state, r.ownerId)} badge={<span className="prot-badge">+{r.protection}</span>} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {zoomTemplate && <CardInfoModal templateId={zoomTemplate} onClose={() => setZoomTemplate(null)} />}
       {viewPlayer && <PlayerModal state={state} player={getPlayer(state, viewPlayer)} onClose={() => setViewPlayer(null)} />}
       {showLog && (
         <Modal onClose={() => setShowLog(false)} className="log-modal">
@@ -263,7 +283,7 @@ function MyPanel({ state, player, onOpen }: { state: GameState; player: Player; 
   );
 }
 
-function LieuZone({ state, lieuId }: { state: GameState; lieuId: LieuId }) {
+function LieuZone({ state, lieuId, onZoom, onCard }: { state: GameState; lieuId: LieuId; onZoom: () => void; onCard: (templateId: string) => void }) {
   const lieu = state.lieux.find((l) => l.id === lieuId)!;
   const limit = threshold(state.players.length);
   const total = lieu.reinforcements.reduce((s, r) => s + r.protection, 0);
@@ -274,7 +294,7 @@ function LieuZone({ state, lieuId }: { state: GameState; lieuId: LieuId }) {
   return (
     <div className={`lieu-zone ${total >= limit ? 'safe' : ''}`} data-lieu={lieuId}>
       <div className="lz-head">
-        <LieuCardView lieu={lieuId} />
+        <LieuCardView lieu={lieuId} onClick={onZoom} />
         <div className="lz-info">
           <h3><LieuIcon lieu={lieuId} size={22} /> {LIEUX[lieuId].name}</h3>
           <div className="pips" aria-label={`${total} protections sur ${limit}`}>
@@ -302,6 +322,7 @@ function LieuZone({ state, lieuId }: { state: GameState; lieuId: LieuId }) {
               template={getSeasonCard(r.templateId)}
               size="mini"
               owner={owner}
+              onClick={() => onCard(r.templateId)}
               badge={<span className="prot-badge">+{r.protection}</span>}
             />
           );

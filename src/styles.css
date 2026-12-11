@@ -428,3 +428,5 @@ button.card { cursor: pointer; }
 /* Accueil : lisibilité sur l'illustration */
 .home-screen .btn:not(.primary) { background: rgba(20, 15, 28, .78); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .home-foot { background: rgba(20, 15, 28, .7); padding: .35rem .9rem; border-radius: 999px; }
+.lieu-card.card-large { width: min(330px, 34vw, 44vh); }
+button.lieu-card { cursor: pointer; }

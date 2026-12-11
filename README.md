@@ -35,7 +35,7 @@ Les images vont dans `public/cartes/`. La liste complète des noms attendus est 
 
 - `public/cartes/personnages/<famille>/<prénom>.webp` — **40 / 40 fournies**
 - `public/cartes/saisons/<identifiant>.webp` — 15 cartes Saison, **15 / 15 fournies**
-- `public/cartes/lieux/<lieu>.webp` — 5 cartes Lieu : **Gué fourni** ; `berges`, `foret`, `ruines`, `col` **à fournir**
+- `public/cartes/lieux/<lieu>.webp` — 5 cartes Lieu, **5 / 5 fournies**
 
 **Fond de l’application :** par défaut, une illustration originale de la vallée (`public/fond/vallee.svg`, générée par
 `scripts/fond-vallee.py` : lune, cols enneigés, ruines, forteresse, forêt, rivière et pont à trois arches, dix lumières pour
@@ -76,5 +76,6 @@ affiche les vraies données de jeu. Aucune modification du moteur n’est néces
 - Navigateur (Chromium, 1180 × 820, iPad paysage) : partie complète jouée en touchant l’interface, de l’accueil au
   classement final (choix du personnage, 12 tours alternant Bâtir / Protéger / Échanger, révélations, fins de saison),
   aucune erreur dans la console ; rechargement de la page au 7e tour puis « Reprendre » ; cartes Saison et Lieu
-  affichées en version provisoire car leurs images manquent encore.
+  affichées en version provisoire avant l’arrivée de leurs images (repli vérifié), puis avec les 60 illustrations : aucune image manquante.
+- Navigateur : agrandissement d’une carte Lieu et d’un renfort en les touchant.
 - Navigateur : page Règles ouverte depuis l’accueil et depuis le choix des personnages (retour au choix), navigation par le sommaire, aucune erreur.
