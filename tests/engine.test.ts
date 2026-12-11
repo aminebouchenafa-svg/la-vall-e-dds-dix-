@@ -72,7 +72,7 @@ describe('mise en place', () => {
     expect(new Set(CHARACTERS.map((c) => c.id)).size).toBe(40);
     expect(new Set(CHARACTERS.map((c) => c.image)).size).toBe(40);
     expect(new Set(SEASON_CARDS.map((c) => c.image)).size).toBe(15);
-    expect(powersModeAvailable()).toBe(false);
+    expect(powersModeAvailable()).toBe(true);
   });
 
   it('tire l’ordre de choix au sort et interdit une famille déjà prise', () => {
@@ -213,7 +213,7 @@ describe('résolution des lieux', () => {
     for (const [i, r] of rs.entries()) {
       const tpl = getSeasonCard(r.tpl);
       s.lieux.find((l) => l.id === r.lieu)!.reinforcements.push({
-        uid: `r${i}`, templateId: tpl.id, ownerId: r.owner, lieu: r.lieu, protection: tpl.symbol === r.lieu ? 2 : 1, turn: 1,
+        uid: `r${i}`, templateId: tpl.id, ownerId: r.owner, lieu: r.lieu, base: tpl.symbol === r.lieu ? 2 : 1, bonus: 0, protection: tpl.symbol === r.lieu ? 2 : 1, turn: 1,
       });
     }
     return s;

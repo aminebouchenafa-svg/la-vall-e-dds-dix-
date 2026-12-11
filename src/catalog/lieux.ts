@@ -1,11 +1,11 @@
 import type { LieuCard, LieuId, SeasonInfo } from './types';
 
 export const LIEUX: Record<LieuId, LieuCard> = {
-  gue: { id: 'gue', name: 'Le Gué', image: 'cartes/lieux/gue.png' },
-  berges: { id: 'berges', name: 'Les Berges', image: 'cartes/lieux/berges.png' },
-  foret: { id: 'foret', name: 'La Forêt', image: 'cartes/lieux/foret.png' },
-  ruines: { id: 'ruines', name: 'Les Ruines', image: 'cartes/lieux/ruines.png' },
-  col: { id: 'col', name: 'Le Col', image: 'cartes/lieux/col.png' },
+  gue: { id: 'gue', name: 'Le Gué', image: 'cartes/lieux/gue.webp' },
+  berges: { id: 'berges', name: 'Les Berges', image: 'cartes/lieux/berges.webp' },
+  foret: { id: 'foret', name: 'La Forêt', image: 'cartes/lieux/foret.webp' },
+  ruines: { id: 'ruines', name: 'Les Ruines', image: 'cartes/lieux/ruines.webp' },
+  col: { id: 'col', name: 'Le Col', image: 'cartes/lieux/col.webp' },
 };
 
 /** Nom court utilisé sur les boutons (« Protéger le Gué »). */

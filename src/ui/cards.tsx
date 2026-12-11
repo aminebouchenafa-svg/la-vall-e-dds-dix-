@@ -10,18 +10,27 @@ export const assetUrl = (path: string) => `${import.meta.env.BASE_URL}${path}`;
  * Affiche l'illustration originale si le fichier existe, sinon la carte provisoire (`fallback`).
  * Une image = une carte : le moteur n'a jamais besoin de savoir si l'image est présente.
  */
+/** Extensions essayées dans l'ordre : le fichier optimisé (.webp), puis un PNG ou JPG déposé tel quel. */
+const candidates = (src: string) => {
+  const base = src.replace(/\.(webp|png|jpe?g)$/i, '');
+  return [src, `${base}.png`, `${base}.jpg`].filter((v, i, a) => a.indexOf(v) === i);
+};
+
 export function Illustrated({ src, alt, fallback, className }: { src: string; alt: string; fallback: ReactNode; className?: string }) {
   const [status, setStatus] = useState<'loading' | 'ok' | 'missing'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const urls = candidates(src);
   return (
     <div className={`illustrated ${className ?? ''}`} data-image={status}>
       {status !== 'ok' && fallback}
       {status !== 'missing' && (
         <img
-          src={assetUrl(src)}
+          key={urls[attempt]}
+          src={assetUrl(urls[attempt])}
           alt={alt}
           draggable={false}
           onLoad={() => setStatus('ok')}
-          onError={() => setStatus('missing')}
+          onError={() => (attempt + 1 < urls.length ? setAttempt(attempt + 1) : setStatus('missing'))}
           style={status === 'ok' ? undefined : { position: 'absolute', opacity: 0, pointerEvents: 'none' }}
         />
       )}

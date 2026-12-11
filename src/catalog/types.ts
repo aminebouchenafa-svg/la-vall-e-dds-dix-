@@ -36,6 +36,8 @@ export interface SeasonCardTemplate {
 
 /** Statut du texte d'un pouvoir, recopié depuis les cartes illustrées. */
 export interface PowerText {
+  /** Nom imprimé du pouvoir (ex. « Taille du rubis »), ou null s'il n'est pas encore connu. */
+  name: string | null;
   /** Texte exact de la carte, ou null tant que la carte n'a pas été fournie. */
   text: string | null;
   /** true seulement quand le texte ET l'implémentation sont vérifiés. */

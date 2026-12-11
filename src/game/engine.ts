@@ -1,28 +1,42 @@
 /**
- * Moteur de La Vallée des Dix (mode découverte : règles de base, sans pouvoirs).
+ * Moteur de La Vallée des Dix.
  * Toutes les fonctions sont pures : elles renvoient un nouvel état sans modifier l'ancien.
+ * Deux modes : « découverte » (règles de base) et « pouvoirs » (personnages et talents).
  */
-import { CHARACTERS, getCharacter } from '../catalog/characters';
+import { CHARACTERS, getCharacter, isPlayableWithPowers } from '../catalog/characters';
 import { SEASONS, LIEU_SHORT } from '../catalog/lieux';
 import { SEASON_CARDS, getSeasonCard } from '../catalog/seasonCards';
-import type { LieuId, SeasonCardTemplate, SeasonIndex } from '../catalog/types';
+import type { LieuId, SeasonIndex } from '../catalog/types';
+import {
+  describeEffects,
+  postSeasonOptions,
+  PRE_THREAT_POWERS,
+  previewAction,
+  seasonStartTalent,
+  type ActionOutcome,
+  type ActorCtx,
+  type PostSeasonOption,
+} from './powers';
+import { baseProtection, EXCHANGE_GAIN } from './rules';
 import { shuffle } from './rng';
 import type {
   ActionType,
   CardInstance,
   Choice,
+  GameMode,
   GameState,
   LieuResult,
   Player,
+  Reinforcement,
   RevealEntry,
   ScoreLine,
-  SeasonResult,
 } from './types';
+
+export { baseProtection, buildCost, chainDiscount, EXCHANGE_GAIN, type CostBreakdown } from './rules';
 
 export const TURNS_PER_SEASON = 4;
 export const HAND_SIZE = 5;
 export const SEASON_INCOME = 5;
-export const EXCHANGE_GAIN = 2;
 export const SAVED_CARD_PRESTIGE = 2;
 export const MAJORITY_PRESTIGE = 2;
 
@@ -30,8 +44,7 @@ export const MAJORITY_PRESTIGE = 2;
 export const threshold = (playerCount: number) => playerCount + 1;
 
 /** Nombre de cartes d'un paquet de saison : 5 modèles × nombre de joueurs. */
-export const deckSize = (playerCount: number) =>
-  SEASON_CARDS.filter((c) => c.season === 0).length * playerCount;
+export const deckSize = (playerCount: number) => SEASON_CARDS.filter((c) => c.season === 0).length * playerCount;
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -58,7 +71,7 @@ export function buildDecks(playerCount: number, rng: number): [GameState['decks'
 }
 
 /** 1. Mise en place : cités vides, 0 éclat, 0 prestige, ordre de choix des personnages tiré au sort. */
-export function createGame(players: NewPlayer[], seed: number = Date.now()): GameState {
+export function createGame(players: NewPlayer[], seed: number = Date.now(), mode: GameMode = 'decouverte'): GameState {
   if (players.length < 3 || players.length > 5) throw new Error('La Vallée des Dix se joue de 3 à 5 joueurs.');
   const list: Player[] = players.map((p, seat) => ({
     id: `j${seat + 1}`,
@@ -81,7 +94,7 @@ export function createGame(players: NewPlayer[], seed: number = Date.now()): Gam
   return {
     version: 1,
     id: `partie-${(seed >>> 0).toString(36)}`,
-    mode: 'decouverte',
+    mode,
     rng,
     phase: 'draft',
     players: list,
@@ -94,6 +107,8 @@ export function createGame(players: NewPlayer[], seed: number = Date.now()): Gam
     lieux: [],
     choices,
     lastReveal: null,
+    pendingPreThreat: [],
+    notices: [],
     seasonResults: [],
     log: [],
   };
@@ -109,14 +124,13 @@ export const currentDrafter = (state: GameState): string | null =>
   state.phase === 'draft' ? state.draftOrder[state.draftIndex] ?? null : null;
 
 export function takenFamilies(state: GameState): Set<string> {
-  return new Set(
-    state.players.filter((p) => p.characterId).map((p) => getCharacter(p.characterId!).familyId),
-  );
+  return new Set(state.players.filter((p) => p.characterId).map((p) => getCharacter(p.characterId!).familyId));
 }
 
+/** Personnages encore disponibles : famille libre et, en mode avec pouvoirs, pouvoirs complets. */
 export function availableCharacters(state: GameState) {
   const taken = takenFamilies(state);
-  return CHARACTERS.filter((c) => !taken.has(c.familyId));
+  return CHARACTERS.filter((c) => !taken.has(c.familyId) && (state.mode !== 'pouvoirs' || isPlayableWithPowers(c)));
 }
 
 /** 2. Choix d'un personnage, dans l'ordre tiré au sort, parmi les familles encore libres. */
@@ -124,6 +138,7 @@ export function chooseCharacter(state: GameState, playerId: string, characterId:
   if (currentDrafter(state) !== playerId) throw new Error('Ce n’est pas à ce joueur de choisir.');
   const character = getCharacter(characterId);
   if (takenFamilies(state).has(character.familyId)) throw new Error('Cette famille est déjà prise.');
+  if (!availableCharacters(state).some((c) => c.id === characterId)) throw new Error('Ce personnage n’est pas encore jouable avec ses pouvoirs.');
   const next = clone(state);
   getPlayer(next, playerId).characterId = characterId;
   next.log.push(`${getPlayer(next, playerId).name} choisit ${character.name}.`);
@@ -140,17 +155,28 @@ function setupSeasons(state: GameState): GameState {
   return beginSeason(state, 0);
 }
 
+/** Ordre de résolution des effets simultanés : ordre de sélection des personnages. */
+const resolutionOrder = (state: GameState) => state.draftOrder.map((id) => getPlayer(state, id));
+
 /** 4–5. Activation des lieux, distribution de 5 cartes et versement de 5 éclats. */
 function beginSeason(state: GameState, season: SeasonIndex): GameState {
   state.season = season;
   state.turn = 1;
   state.lieux = SEASONS[season].lieux.map((id) => ({ id, reinforcements: [] }));
-  // Point d'ancrage des pouvoirs « avant le versement » (ex. Orion vérifie sa réserve ici).
-  for (const p of state.players) {
-    p.hand = state.decks[season].splice(0, HAND_SIZE);
-    p.eclats += SEASON_INCOME;
+  state.notices = [];
+  for (const p of state.players) p.hand = state.decks[season].splice(0, HAND_SIZE);
+  // (Pouvoirs « avant le versement » : Orion vérifiera sa réserve ici.)
+  for (const p of state.players) p.eclats += SEASON_INCOME;
+  // Pouvoirs « après le versement » (talent des Névarns au Grand Gel).
+  for (const p of resolutionOrder(state)) {
+    const talent = seasonStartTalent(state.mode, p.characterId, p.powers, season);
+    if (talent) {
+      p.eclats += talent.eclats;
+      p.powers.talentUsed = true;
+      state.notices.push(`${p.name} — ${talent.label}.`);
+      state.log.push(`${p.name} — ${talent.label}.`);
+    }
   }
-  // Point d'ancrage des pouvoirs « après le versement » (ex. talent des Névarns au Grand Gel).
   for (const id of Object.keys(state.choices)) state.choices[id] = null;
   state.lastReveal = null;
   state.phase = 'seasonStart';
@@ -167,68 +193,47 @@ export function startTurns(state: GameState): GameState {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Coûts, protections, options
+// Choix d'action
 // ---------------------------------------------------------------------------------------------
 
-/** Réduction de chaînage : 1 si une carte du même symbole a été bâtie lors d'une saison PRÉCÉDENTE. */
-export function chainDiscount(player: Pick<Player, 'city'>, template: SeasonCardTemplate, season: SeasonIndex): number {
-  return player.city.some((b) => b.season < season && getSeasonCard(b.templateId).symbol === template.symbol) ? 1 : 0;
-}
-
-export interface CostBreakdown {
-  printed: number;
-  chain: number;
-  /** Réductions issues des pouvoirs (0 en mode découverte). */
-  powers: number;
-  price: number;
-}
-
-export function buildCost(
-  player: Pick<Player, 'city'>,
-  template: SeasonCardTemplate,
-  season: SeasonIndex,
-  powerReduction = 0,
-): CostBreakdown {
-  const chain = chainDiscount(player, template, season);
+/** Contexte d'un joueur pour calculer ses actions (état avant les révélations du tour). */
+export function actorCtx(state: GameState, playerId: string): ActorCtx {
+  const p = getPlayer(state, playerId);
   return {
-    printed: template.cost,
-    chain,
-    powers: powerReduction,
-    price: Math.max(0, template.cost - chain - powerReduction),
+    mode: state.mode,
+    season: state.season,
+    turn: state.turn,
+    playerId,
+    characterId: p.characterId,
+    powers: p.powers,
+    eclats: p.eclats,
+    city: p.city,
+    hand: p.hand,
+    lieux: state.lieux,
   };
 }
 
-/** Protection de base : 2 si le symbole correspond au lieu choisi, 1 sinon. */
-export const baseProtection = (template: SeasonCardTemplate, lieu: LieuId) => (template.symbol === lieu ? 2 : 1);
-
-export interface ActionOptions {
-  template: SeasonCardTemplate;
-  build: CostBreakdown & { available: boolean; income: number; prestige: number };
-  protect: { lieu: LieuId; protection: number }[];
-  exchange: { gain: number };
-}
-
-export function actionOptions(state: GameState, playerId: string, cardUid: string): ActionOptions {
-  const player = getPlayer(state, playerId);
-  const card = player.hand.find((c) => c.uid === cardUid);
-  if (!card) throw new Error('Cette carte n’est pas dans la main du joueur.');
-  const template = getSeasonCard(card.templateId);
-  const cost = buildCost(player, template, state.season);
-  return {
-    template,
-    build: { ...cost, available: player.eclats >= cost.price, income: template.income, prestige: template.prestige },
-    protect: state.lieux.map((l) => ({ lieu: l.id, protection: baseProtection(template, l.id) })),
-    exchange: { gain: EXCHANGE_GAIN },
-  };
-}
+/** Aperçu exact d'un choix (prix réel, protection, gains, pouvoirs) avant confirmation. */
+export const previewChoice = (state: GameState, playerId: string, choice: Choice): ActionOutcome =>
+  previewAction(actorCtx(state, playerId), choice);
 
 export function legalChoices(state: GameState, playerId: string): Choice[] {
   const out: Choice[] = [];
-  for (const card of getPlayer(state, playerId).hand) {
-    const o = actionOptions(state, playerId, card.uid);
-    if (o.build.available) out.push({ cardUid: card.uid, action: 'batir' });
-    for (const p of o.protect) out.push({ cardUid: card.uid, action: 'proteger', lieu: p.lieu });
-    out.push({ cardUid: card.uid, action: 'echanger' });
+  const ctx = actorCtx(state, playerId);
+  for (const card of ctx.hand) {
+    const bases: Choice[] = [
+      { cardUid: card.uid, action: 'batir' },
+      ...state.lieux.map((l) => ({ cardUid: card.uid, action: 'proteger' as ActionType, lieu: l.id })),
+      { cardUid: card.uid, action: 'echanger' },
+    ];
+    for (const b of bases) {
+      for (const usePower of [false, true]) {
+        for (const useTalent of [false, true]) {
+          const c: Choice = { ...b, ...(usePower ? { usePower } : {}), ...(useTalent ? { useTalent } : {}) };
+          if (previewAction(ctx, c).legal) out.push(c);
+        }
+      }
+    }
   }
   return out;
 }
@@ -237,17 +242,9 @@ export function validateChoice(state: GameState, playerId: string, choice: Choic
   if (state.phase !== 'choosing') return 'Ce n’est pas le moment de choisir une carte.';
   const player = getPlayer(state, playerId);
   if (!player.hand.some((c) => c.uid === choice.cardUid)) return 'Cette carte n’est pas dans votre main.';
-  const o = actionOptions(state, playerId, choice.cardUid);
-  switch (choice.action) {
-    case 'batir':
-      return o.build.available ? null : `Il faut ${o.build.price} éclats pour bâtir cette carte.`;
-    case 'proteger':
-      return choice.lieu && state.lieux.some((l) => l.id === choice.lieu) ? null : 'Choisissez l’un des deux lieux menacés.';
-    case 'echanger':
-      return null;
-    default:
-      return 'Action inconnue.';
-  }
+  if (!['batir', 'proteger', 'echanger'].includes(choice.action)) return 'Action inconnue.';
+  const outcome = previewChoice(state, playerId, choice);
+  return outcome.legal ? null : outcome.reason ?? 'Choix impossible.';
 }
 
 /** Verrouille le choix secret d'un joueur pour ce tour. */
@@ -255,7 +252,13 @@ export function submitChoice(state: GameState, playerId: string, choice: Choice)
   const err = validateChoice(state, playerId, choice);
   if (err) throw new Error(err);
   const next = clone(state);
-  next.choices[playerId] = { cardUid: choice.cardUid, action: choice.action, ...(choice.action === 'proteger' ? { lieu: choice.lieu } : {}) };
+  next.choices[playerId] = {
+    cardUid: choice.cardUid,
+    action: choice.action,
+    ...(choice.action === 'proteger' ? { lieu: choice.lieu } : {}),
+    ...(choice.usePower ? { usePower: true } : {}),
+    ...(choice.useTalent ? { useTalent: true } : {}),
+  };
   return next;
 }
 
@@ -265,45 +268,54 @@ export const allChoicesLocked = (state: GameState) => state.players.every((p) =>
 // Révélation et résolution d'un tour
 // ---------------------------------------------------------------------------------------------
 
-/** Ordre de résolution : ordre de sélection des personnages (utile aux pouvoirs simultanés). */
-const resolutionOrder = (state: GameState) => state.draftOrder.map((id) => getPlayer(state, id));
-
 export function resolveTurn(state: GameState): GameState {
   if (state.phase !== 'choosing') throw new Error('Aucun tour à résoudre.');
   if (!allChoicesLocked(state)) throw new Error('Tous les joueurs n’ont pas verrouillé leur choix.');
-  // Re-valide tout avant d'appliquer (sécurité contre un état corrompu).
+  // Tous les résultats sont calculés sur l'état AVANT les révélations (conditions « déjà », lieux vides…).
+  const outcomes = new Map<string, ActionOutcome>();
   for (const p of state.players) {
-    const err = validateChoice(state, p.id, state.choices[p.id]!);
-    if (err) throw new Error(`${p.name} : ${err}`);
+    const o = previewChoice(state, p.id, state.choices[p.id]!);
+    if (!o.legal) throw new Error(`${p.name} : ${o.reason}`);
+    outcomes.set(p.id, o);
   }
   const next = clone(state);
   const reveal: RevealEntry[] = [];
   for (const player of resolutionOrder(next)) {
     const choice = next.choices[player.id]!;
-    const idx = player.hand.findIndex((c) => c.uid === choice.cardUid);
-    const [card] = player.hand.splice(idx, 1);
-    const tpl = getSeasonCard(card.templateId);
-    const entry: RevealEntry = { playerId: player.id, templateId: tpl.id, action: choice.action };
+    const o = outcomes.get(player.id)!;
+    const [card] = player.hand.splice(player.hand.findIndex((c) => c.uid === choice.cardUid), 1);
+    const entry: RevealEntry = { playerId: player.id, templateId: card.templateId, action: choice.action };
     if (choice.action === 'batir') {
-      const cost = buildCost(player, tpl, next.season);
-      player.eclats -= cost.price; // le coût est payé AVANT le revenu
-      player.city.push({ ...card, season: next.season, pricePaid: cost.price });
-      player.eclats += tpl.income;
-      Object.assign(entry, { pricePaid: cost.price, chainDiscount: cost.chain, income: tpl.income });
+      player.eclats -= o.cost!.price; // le coût est payé AVANT le revenu
+      player.city.push({ ...card, season: next.season, pricePaid: o.cost!.price });
+      player.eclats += o.eclatsDelta + o.cost!.price; // = revenu imprimé + gains de pouvoirs, versés après le paiement
+      Object.assign(entry, { pricePaid: o.cost!.price, chainDiscount: o.cost!.chain, income: o.income });
     } else if (choice.action === 'proteger') {
-      const lieu = next.lieux.find((l) => l.id === choice.lieu)!;
-      const protection = baseProtection(tpl, lieu.id);
-      lieu.reinforcements.push({ ...card, ownerId: player.id, lieu: lieu.id, protection, turn: next.turn });
-      Object.assign(entry, { lieu: lieu.id, protection });
+      const lieu = next.lieux.find((l) => l.id === o.lieu)!;
+      const r: Reinforcement = {
+        ...card, ownerId: player.id, lieu: lieu.id, base: o.baseProtection!, bonus: o.protectionBonus!,
+        protection: o.baseProtection! + o.protectionBonus!, turn: next.turn,
+      };
+      lieu.reinforcements.push(r);
+      player.eclats += o.eclatsDelta;
+      Object.assign(entry, { lieu: lieu.id, protection: r.protection });
     } else {
-      player.eclats += EXCHANGE_GAIN;
+      player.eclats += o.eclatsDelta;
       next.discard.push({ ...card, playerId: player.id, reason: 'echange', season: next.season });
-      entry.gain = EXCHANGE_GAIN;
+      entry.gain = o.eclatsDelta;
+    }
+    for (const e of o.effects) {
+      if (e.source === 'personnage') player.powers.personnageUsed = true;
+      else player.powers.talentUsed = true;
+    }
+    if (o.prestige) player.prestigeLog.push({ season: next.season, source: 'pouvoir', amount: o.prestige, label: o.effects.filter((e) => e.prestige).map((e) => e.name).join(', ') });
+    if (o.effects.length) {
+      entry.effects = describeEffects(o.effects);
+      if (o.prestige) entry.prestige = o.prestige;
     }
     reveal.push(entry);
     next.log.push(describeReveal(next, entry));
   }
-  // Révélation affichée dans l'ordre des places autour de la table.
   next.lastReveal = reveal.sort((a, b) => getPlayer(next, a.playerId).seat - getPlayer(next, b.playerId).seat);
   for (const id of Object.keys(next.choices)) next.choices[id] = null;
   next.phase = 'reveal';
@@ -313,9 +325,10 @@ export function resolveTurn(state: GameState): GameState {
 export function describeReveal(state: GameState, e: RevealEntry): string {
   const who = getPlayer(state, e.playerId).name;
   const card = getSeasonCard(e.templateId).name;
-  if (e.action === 'batir') return `${who} bâtit ${card} (−${e.pricePaid} éclat${e.pricePaid! > 1 ? 's' : ''}${e.income ? `, +${e.income} de revenu` : ''}).`;
-  if (e.action === 'proteger') return `${who} protège ${LIEU_SHORT[e.lieu!]} avec ${card} (+${e.protection}).`;
-  return `${who} échange ${card} (+${e.gain} éclats).`;
+  const extra = e.effects?.length ? ` [${e.effects.join(' ; ')}]` : '';
+  if (e.action === 'batir') return `${who} bâtit ${card} (−${e.pricePaid} éclat${e.pricePaid! > 1 ? 's' : ''}${e.income ? `, +${e.income} de revenu` : ''}).${extra}`;
+  if (e.action === 'proteger') return `${who} protège ${LIEU_SHORT[e.lieu!]} avec ${card} (+${e.protection}).${extra}`;
+  return `${who} échange ${card} (+${e.gain} éclats).${extra}`;
 }
 
 /** Après la révélation : passage des mains (tours 1–3) ou fin de saison (tour 4). */
@@ -329,7 +342,7 @@ export function continueAfterReveal(state: GameState): GameState {
     next.phase = 'choosing';
     return next;
   }
-  return endSeason(next);
+  return discardLastCards(next);
 }
 
 /** Passage simultané des mains dans le sens de la saison. Gauche = place suivante. */
@@ -339,7 +352,6 @@ export function passHands(state: GameState): void {
   const hands = bySeat.map((p) => p.hand);
   const shift = SEASONS[state.season].pass === 'gauche' ? 1 : -1;
   bySeat.forEach((p, i) => {
-    // Le joueur i reçoit la main du voisin qui la lui passe.
     p.hand = hands[(i - shift + n) % n];
   });
 }
@@ -348,25 +360,86 @@ export function passHands(state: GameState): void {
 // Fin de saison
 // ---------------------------------------------------------------------------------------------
 
-function endSeason(state: GameState): GameState {
-  const lastCards: SeasonResult['lastCards'] = [];
+function discardLastCards(state: GameState): GameState {
+  state.notices = [];
+  state.lastReveal = null;
+  state.seasonResults.push({ season: state.season, lastCards: [], lieux: [] });
+  const result = state.seasonResults[state.seasonResults.length - 1];
   for (const p of state.players) {
     // Dernière carte défaussée face visible, sans gain d'éclats (sauf effet de personnage).
     for (const card of p.hand.splice(0)) {
       state.discard.push({ ...card, playerId: p.id, reason: 'derniere-carte', season: state.season });
-      lastCards.push({ playerId: p.id, templateId: card.templateId });
+      result.lastCards.push({ playerId: p.id, templateId: card.templateId });
     }
   }
-  // Point d'ancrage des pouvoirs « avant la résolution des menaces » (Vesper puis Mora, Nox…).
-  const lieux = state.lieux.map((l) => resolveLieu(state, l.id));
-  state.seasonResults.push({ season: state.season, lastCards, lieux });
+  // Pouvoirs avant la résolution des menaces (Vesper), dans l'ordre de sélection.
+  state.pendingPreThreat = resolutionOrder(state).filter((p) => preThreatOptions(state, p.id).length > 0).map((p) => p.id);
+  if (state.pendingPreThreat.length) {
+    state.phase = 'preThreat';
+    return state;
+  }
+  return resolveThreats(state);
+}
+
+export interface VesperMove {
+  uid: string;
+  templateId: string;
+  from: LieuId;
+  to: LieuId;
+  before: number;
+  after: number;
+}
+
+/** Déplacements possibles avec Renfort de nuit : une de ses cartes engagées vers l'autre lieu menacé. */
+export function preThreatOptions(state: GameState, playerId: string): VesperMove[] {
+  const p = getPlayer(state, playerId);
+  if (state.mode !== 'pouvoirs' || !p.characterId || p.powers.personnageUsed || !PRE_THREAT_POWERS.has(p.characterId)) return [];
+  const out: VesperMove[] = [];
+  for (const lieu of state.lieux) {
+    const other = state.lieux.find((l) => l.id !== lieu.id);
+    if (!other) continue;
+    for (const r of lieu.reinforcements.filter((x) => x.ownerId === playerId)) {
+      const base = baseProtection(getSeasonCard(r.templateId), other.id);
+      out.push({ uid: r.uid, templateId: r.templateId, from: lieu.id, to: other.id, before: r.protection, after: base + r.bonus });
+    }
+  }
+  return out;
+}
+
+/** Décision d'un joueur avant la résolution des menaces (`uid` de la carte à déplacer, ou null pour passer). */
+export function decidePreThreat(state: GameState, playerId: string, moveUid: string | null): GameState {
+  if (state.phase !== 'preThreat' || state.pendingPreThreat[0] !== playerId) throw new Error('Aucune décision attendue de ce joueur.');
+  const next = clone(state);
+  const player = getPlayer(next, playerId);
+  if (moveUid) {
+    const move = preThreatOptions(next, playerId).find((m) => m.uid === moveUid);
+    if (!move) throw new Error('Déplacement impossible.');
+    const from = next.lieux.find((l) => l.id === move.from)!;
+    const to = next.lieux.find((l) => l.id === move.to)!;
+    const [r] = from.reinforcements.splice(from.reinforcements.findIndex((x) => x.uid === moveUid), 1);
+    r.lieu = to.id;
+    r.base = baseProtection(getSeasonCard(r.templateId), to.id); // protection de base recalculée
+    r.protection = r.base + r.bonus; // bonus déjà appliqués conservés
+    to.reinforcements.push(r);
+    player.powers.personnageUsed = true;
+    const msg = `${player.name} — ${getCharacter(player.characterId!).power.name} : ${getSeasonCard(r.templateId).name} passe de ${LIEU_SHORT[move.from]} à ${LIEU_SHORT[move.to]} (${move.before} → ${r.protection} protection${r.protection > 1 ? 's' : ''}).`;
+    next.notices.push(msg);
+    next.log.push(msg);
+  }
+  next.pendingPreThreat.shift();
+  return next.pendingPreThreat.length ? next : resolveThreats(next);
+}
+
+function resolveThreats(state: GameState): GameState {
+  const result = state.seasonResults[state.seasonResults.length - 1];
+  result.lieux = state.lieux.map((l) => resolveLieu(state, l.id));
   for (const l of state.lieux) {
     for (const r of l.reinforcements) {
       state.discard.push({ uid: r.uid, templateId: r.templateId, playerId: r.ownerId, reason: 'renfort', season: state.season });
     }
   }
   state.lieux = [];
-  state.lastReveal = null;
+  state.pendingPreThreat = [];
   state.phase = 'seasonEnd';
   return state;
 }
@@ -401,6 +474,34 @@ export function resolveLieu(state: GameState, lieuId: LieuId): LieuResult {
   return { lieu: lieuId, total, threshold: limit, saved, contributions, majority, awards };
 }
 
+/** Pouvoirs de fin de saison encore utilisables par ce joueur (phase seasonEnd). */
+export function seasonEndOptions(state: GameState, playerId: string): PostSeasonOption[] {
+  if (state.phase !== 'seasonEnd') return [];
+  const p = getPlayer(state, playerId);
+  const result = state.seasonResults[state.seasonResults.length - 1];
+  return postSeasonOptions(state.mode, p.characterId, p.powers, {
+    season: state.season,
+    playerId,
+    lieux: result.lieux.map((l) => ({ lieu: l.lieu, saved: l.saved, myCards: l.contributions.find((c) => c.playerId === playerId)?.cards ?? 0 })),
+    lastCardTemplateId: result.lastCards.find((c) => c.playerId === playerId)?.templateId ?? null,
+    city: p.city,
+  });
+}
+
+export function useSeasonEndPower(state: GameState, playerId: string, optionId: string): GameState {
+  const option = seasonEndOptions(state, playerId).find((o) => o.id === optionId);
+  if (!option) throw new Error('Ce pouvoir n’est pas utilisable maintenant.');
+  const next = clone(state);
+  const p = getPlayer(next, playerId);
+  p.powers.personnageUsed = true;
+  p.eclats += option.eclats;
+  if (option.prestige) p.prestigeLog.push({ season: next.season, source: 'pouvoir', amount: option.prestige, label: option.name });
+  const msg = `${p.name} — ${option.name} : ${option.summary}.`;
+  next.notices.push(msg);
+  next.log.push(msg);
+  return next;
+}
+
 export function continueAfterSeasonEnd(state: GameState): GameState {
   if (state.phase !== 'seasonEnd') throw new Error('La saison n’est pas terminée.');
   const next = clone(state);
@@ -417,6 +518,8 @@ export function continueAfterSeasonEnd(state: GameState): GameState {
 export function protectionTotal(state: GameState, lieuId: LieuId): number {
   return state.lieux.find((l) => l.id === lieuId)?.reinforcements.reduce((s, r) => s + r.protection, 0) ?? 0;
 }
+
+export const prestigeSoFar = (p: Player) => p.prestigeLog.reduce((s, e) => s + e.amount, 0);
 
 export function scoreLines(state: GameState): ScoreLine[] {
   const lines = state.players.map((p) => {
@@ -437,3 +540,14 @@ export function scoreLines(state: GameState): ScoreLine[] {
 }
 
 export const ACTION_LABEL: Record<ActionType, string> = { batir: 'Bâtir', proteger: 'Protéger', echanger: 'Échanger' };
+
+/** Compatibilité : options d'une carte de la main sans pouvoir. */
+export function actionOptions(state: GameState, playerId: string, cardUid: string) {
+  const build = previewChoice(state, playerId, { cardUid, action: 'batir' });
+  return {
+    template: build.template,
+    build: { ...build.cost!, available: build.legal, income: build.template.income, prestige: build.template.prestige },
+    protect: state.lieux.map((l) => ({ lieu: l.id, protection: baseProtection(build.template, l.id) })),
+    exchange: { gain: EXCHANGE_GAIN },
+  };
+}

@@ -17,7 +17,11 @@ export interface Building extends CardInstance {
 export interface Reinforcement extends CardInstance {
   ownerId: string;
   lieu: LieuId;
-  /** Protections apportées par cette carte (2 si symbole identique, 1 sinon, + bonus éventuels). */
+  /** Protection de base : 2 si le symbole correspond au lieu, 1 sinon (recalculée si la carte est déplacée). */
+  base: number;
+  /** Bonus de pouvoirs déjà appliqués (conservés si la carte est déplacée). */
+  bonus: number;
+  /** Total = base + bonus. */
   protection: number;
   turn: number;
 }
@@ -68,6 +72,10 @@ export interface Choice {
   action: ActionType;
   /** Obligatoire pour Protéger. */
   lieu?: LieuId;
+  /** Utiliser le pouvoir du personnage pour cette action (mode avec pouvoirs). */
+  usePower?: boolean;
+  /** Utiliser le talent de famille pour cette action (mode avec pouvoirs). */
+  useTalent?: boolean;
 }
 
 export interface ActiveLieu {
@@ -85,6 +93,10 @@ export interface RevealEntry {
   income?: number;
   protection?: number;
   gain?: number;
+  /** Prestige gagné immédiatement grâce aux pouvoirs. */
+  prestige?: number;
+  /** Pouvoirs et talents utilisés, décrits en clair. */
+  effects?: string[];
 }
 
 export interface LieuResult {
@@ -104,7 +116,7 @@ export interface SeasonResult {
   lieux: LieuResult[];
 }
 
-export type Phase = 'draft' | 'seasonStart' | 'choosing' | 'reveal' | 'seasonEnd' | 'finished';
+export type Phase = 'draft' | 'seasonStart' | 'choosing' | 'reveal' | 'preThreat' | 'seasonEnd' | 'finished';
 
 export type GameMode = 'decouverte' | 'pouvoirs';
 
@@ -129,6 +141,10 @@ export interface GameState {
   /** Choix secrets verrouillés pour le tour en cours. */
   choices: Record<string, Choice | null>;
   lastReveal: RevealEntry[] | null;
+  /** Joueurs qui doivent encore décider d'un pouvoir avant la résolution des menaces (ex. Vesper). */
+  pendingPreThreat: string[];
+  /** Événements à afficher en début de saison ou en fin de saison (pouvoirs automatiques, déplacements…). */
+  notices: string[];
   seasonResults: SeasonResult[];
   log: string[];
 }
